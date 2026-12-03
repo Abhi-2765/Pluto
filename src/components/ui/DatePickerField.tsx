@@ -54,6 +54,8 @@ interface DatePickerFieldProps {
   onChange: (date: Date | null) => void;
   placeholder?: string;
   allowIndefinite?: boolean;
+  allowClear?: boolean;
+  layout?: 'stacked' | 'inline';
 }
 
 export function DatePickerField({
@@ -62,6 +64,8 @@ export function DatePickerField({
   onChange,
   placeholder = 'Select date',
   allowIndefinite = false,
+  allowClear = false,
+  layout = 'stacked',
 }: DatePickerFieldProps) {
   const initial = value ?? new Date(2026, 11, 1);
   const [open, setOpen] = useState(false);
@@ -111,14 +115,21 @@ export function DatePickerField({
     setOpen(false);
   };
 
+  const isInline = layout === 'inline';
+
   return (
-    <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+    <View style={isInline ? styles.inlineField : styles.field}>
+      <Text style={isInline ? styles.inlineLabel : styles.fieldLabel}>
+        {label}
+      </Text>
       <Pressable
         onPress={openPicker}
         accessibilityRole="button"
         accessibilityLabel={label}
-        style={({ pressed }) => [styles.trigger, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          isInline ? styles.inlineTrigger : styles.trigger,
+          pressed && styles.pressed,
+        ]}
       >
         <Text
           style={
@@ -133,13 +144,13 @@ export function DatePickerField({
         </Text>
         {allowIndefinite && !value ? (
           <InfinityIcon
-            size={18}
+            size={isInline ? 16 : 18}
             color={PlutoTheme.colors.green}
             strokeWidth={1.75}
           />
         ) : (
           <Calendar
-            size={18}
+            size={isInline ? 16 : 18}
             color={PlutoTheme.colors.textSecondary}
             strokeWidth={1.75}
           />
@@ -251,7 +262,7 @@ export function DatePickerField({
               ))}
             </View>
 
-            {allowIndefinite ? (
+            {allowIndefinite || (allowClear && value) ? (
               <>
                 <Divider />
                 <Pressable
@@ -265,13 +276,28 @@ export function DatePickerField({
                     pressed && styles.pressed,
                   ]}
                 >
-                  <InfinityIcon
-                    size={18}
-                    color={PlutoTheme.colors.green}
-                    strokeWidth={1.75}
-                  />
-                  <Text style={styles.indefiniteText}>
-                    Indefinite (No end date)
+                  {allowIndefinite ? (
+                    <InfinityIcon
+                      size={18}
+                      color={PlutoTheme.colors.green}
+                      strokeWidth={1.75}
+                    />
+                  ) : (
+                    <X
+                      size={16}
+                      color={PlutoTheme.colors.textSecondary}
+                      strokeWidth={1.75}
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.indefiniteText,
+                      !allowIndefinite && styles.clearText,
+                    ]}
+                  >
+                    {allowIndefinite
+                      ? 'Indefinite (No end date)'
+                      : 'Clear date'}
                   </Text>
                 </Pressable>
               </>
@@ -288,11 +314,25 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 6,
   },
+  inlineField: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 6,
+  },
   fieldLabel: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
     fontSize: PlutoTheme.typography.sectionLabel.fontSize,
     letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
     color: PlutoTheme.colors.textSecondary,
+  },
+  inlineLabel: {
+    width: 104,
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 13,
+    color: '#9A9A9A',
   },
   trigger: {
     height: 48,
@@ -304,6 +344,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  inlineTrigger: {
+    minHeight: 36,
+    backgroundColor: 'rgba(32, 32, 36, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderTopColor: 'rgba(255, 255, 255, 0.26)',
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
   },
   valueText: {
@@ -421,5 +474,8 @@ const styles = StyleSheet.create({
     fontFamily: PlutoTheme.typography.fontFamily.medium,
     fontSize: PlutoTheme.typography.secondary.fontSize,
     color: PlutoTheme.colors.green,
+  },
+  clearText: {
+    color: PlutoTheme.colors.textSecondary,
   },
 });

@@ -103,3 +103,47 @@ export interface GoalItem {
   monthlyPace?: number;
   targetDate: string;
 }
+
+export type TxModalType =
+  | 'Expense'
+  | 'Income'
+  | 'Lent'
+  | 'Borrowed'
+  | 'Investment'
+  | 'Transfer';
+
+export type CategoryType = 'Expense' | 'Income' | 'Investment';
+
+export type CategoryIconName =
+  | 'utensils'
+  | 'car'
+  | 'shopping-bag'
+  | 'receipt'
+  | 'heart-pulse'
+  | 'film'
+  | 'graduation-cap'
+  | 'home'
+  | 'briefcase'
+  | 'percent'
+  | 'gift'
+  | 'circle-dot'
+  | 'coffee'
+  | 'fuel'
+  | 'smartphone'
+  | 'zap'
+  | 'plane'
+  | 'dumbbell'
+  | 'music'
+  | 'book-open'
+  | 'shirt'
+  | 'laptop'
+  | 'landmark'
+  | 'trending-up';
+
+export interface CategoryItem {
+  id: string;
+  name: string;
+  type: CategoryType;
+  icon: CategoryIconName;
+  subCategories?: CategoryItem[];
+}

@@ -10,6 +10,7 @@ import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { MenuDrawer } from '@/components/layout/MenuDrawer';
@@ -55,23 +56,25 @@ export default function RootLayout() {
   }
 
   return (
-    <SafeAreaProvider>
-      <HideBalancesProvider>
-        <MenuDrawerProvider>
-          <QuickAddProvider>
-            <ThemeProvider value={PlutoNavigationTheme}>
-              <StatusBar style="light" />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
-                }}
-              />
-              <MenuDrawer />
-            </ThemeProvider>
-          </QuickAddProvider>
-        </MenuDrawerProvider>
-      </HideBalancesProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <HideBalancesProvider>
+          <MenuDrawerProvider>
+            <QuickAddProvider>
+              <ThemeProvider value={PlutoNavigationTheme}>
+                <StatusBar style="light" />
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
+                  }}
+                />
+                <MenuDrawer />
+              </ThemeProvider>
+            </QuickAddProvider>
+          </MenuDrawerProvider>
+        </HideBalancesProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

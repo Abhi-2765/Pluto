@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   },
   stackedTrigger: {
     overflow: 'hidden',
-    height: 46,
+    height: 48,
     backgroundColor: PlutoTheme.colors.glassFill,
     borderWidth: 1,
     borderColor: PlutoTheme.colors.glassBorder,

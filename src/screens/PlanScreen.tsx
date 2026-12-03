@@ -19,12 +19,20 @@ export function PlanScreen() {
   const [budgets, setBudgets] = useState<BudgetItem[]>(MOCK_BUDGETS);
   const [goals, setGoals] = useState<GoalItem[]>(MOCK_GOALS);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'budget' | 'goal'>('budget');
 
   const { registerHandler } = useQuickAdd();
 
   useEffect(() => {
-    return registerHandler('plan', () => setModalOpen(true));
-  }, [registerHandler]);
+    return registerHandler('plan', (selectedId) => {
+      if (selectedId === 'budget' || selectedId === 'goal') {
+        setModalMode(selectedId);
+      } else {
+        setModalMode(filter === 'Budgets' ? 'budget' : 'goal');
+      }
+      setModalOpen(true);
+    });
+  }, [registerHandler, filter]);
 
   return (
     <ScreenContainer>
@@ -51,7 +59,7 @@ export function PlanScreen() {
 
       <CreatePlanModal
         visible={modalOpen}
-        mode={filter === 'Budgets' ? 'budget' : 'goal'}
+        mode={modalMode}
         onClose={() => setModalOpen(false)}
         onCreateBudget={(budget) => setBudgets((prev) => [budget, ...prev])}
         onCreateGoal={(goal) => setGoals((prev) => [goal, ...prev])}

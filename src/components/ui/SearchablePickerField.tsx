@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
     color: PlutoTheme.colors.textSecondary,
   },
   inputBox: {
-    height: 46,
+    height: 48,
     backgroundColor: PlutoTheme.colors.canvas,
     borderWidth: 1,
     borderColor: PlutoTheme.colors.hairline,

@@ -164,33 +164,11 @@ export function CreatePlanModal({
         <Pressable style={styles.scrim} onPress={onClose} />
 
         <View style={styles.sheet}>
-          {/* Header with [Budget | Goal] switch pill */}
+          {/* Header */}
           <View style={styles.header}>
-            <View style={styles.switchPill}>
-              {(['budget', 'goal'] as const).map((item) => {
-                const active = type === item;
-                return (
-                  <Pressable
-                    key={item}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      setType(item);
-                      setError('');
-                    }}
-                    style={[styles.switchBtn, active && styles.switchActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.switchText,
-                        active && styles.switchTextActive,
-                      ]}
-                    >
-                      {item === 'budget' ? 'Budget' : 'Goal'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Text style={styles.headerTitle}>
+              {type === 'budget' ? 'New Budget' : 'New Goal'}
+            </Text>
 
             <Pressable
               onPress={onClose}
@@ -332,49 +310,19 @@ const styles = StyleSheet.create({
     borderTopRightRadius: PlutoTheme.radii.nav,
     borderTopWidth: 1,
     borderColor: PlutoTheme.colors.glassBorder,
-    maxHeight: '88%',
+    minHeight: '54%',
+    maxHeight: '90%',
   },
   header: {
-    paddingHorizontal: PlutoTheme.spacing.md,
-    paddingVertical: 10,
+    paddingHorizontal: PlutoTheme.spacing.screenPadding,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
   headerTitle: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
-    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  switchPill: {
-    flexDirection: 'row',
-    backgroundColor: PlutoTheme.colors.canvas,
-    borderRadius: PlutoTheme.radii.full,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.hairline,
-  },
-  switchBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: PlutoTheme.radii.full,
-  },
-  switchActive: {
-    backgroundColor: PlutoTheme.colors.surfaceHigh,
-  },
-  switchText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 12,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  switchTextActive: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 16,
     color: PlutoTheme.colors.textPrimary,
   },
   closeBtn: {
@@ -385,13 +333,13 @@ const styles = StyleSheet.create({
     marginRight: -4,
   },
   body: {
-    padding: PlutoTheme.spacing.md,
-    gap: 12,
-    paddingBottom: 28,
+    padding: PlutoTheme.spacing.screenPadding,
+    gap: 16,
+    paddingBottom: 36,
   },
   row2: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
   },
   flexField: {
     flex: 1,
@@ -404,12 +352,12 @@ const styles = StyleSheet.create({
     color: PlutoTheme.colors.textSecondary,
   },
   input: {
-    height: 46,
+    height: 48,
     backgroundColor: PlutoTheme.colors.canvas,
     borderWidth: 1,
     borderColor: PlutoTheme.colors.hairline,
     borderRadius: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: PlutoTheme.typography.secondary.fontSize,
     color: PlutoTheme.colors.textPrimary,
@@ -420,12 +368,12 @@ const styles = StyleSheet.create({
     color: PlutoTheme.colors.red,
   },
   saveBtn: {
-    height: 48,
+    height: 52,
     borderRadius: 14,
     backgroundColor: PlutoTheme.colors.green,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
+    marginTop: 8,
   },
   savePressed: {
     opacity: 0.85,

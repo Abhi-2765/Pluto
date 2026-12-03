@@ -1,0 +1,83 @@
+import type { CategoryIconName, CategoryItem } from '@/types/finance';
+
+export const CATEGORY_ICONS: CategoryIconName[] = [
+  'utensils',
+  'car',
+  'shopping-bag',
+  'receipt',
+  'heart-pulse',
+  'film',
+  'graduation-cap',
+  'home',
+  'briefcase',
+  'percent',
+  'gift',
+  'circle-dot',
+  'coffee',
+  'fuel',
+  'smartphone',
+  'zap',
+  'plane',
+  'dumbbell',
+  'music',
+  'book-open',
+  'shirt',
+  'laptop',
+  'landmark',
+  'trending-up',
+];
+
+export const DEFAULT_CATEGORIES: CategoryItem[] = [
+  {
+    id: 'cat-food',
+    name: 'Food',
+    type: 'Expense',
+    icon: 'utensils',
+    subCategories: [
+      { id: 'cat-food-dining', name: 'Dining Out', type: 'Expense', icon: 'utensils' },
+      { id: 'cat-food-coffee', name: 'Coffee', type: 'Expense', icon: 'coffee' },
+      { id: 'cat-food-delivery', name: 'Delivery', type: 'Expense', icon: 'shopping-bag' },
+    ],
+  },
+  {
+    id: 'cat-transport',
+    name: 'Transport',
+    type: 'Expense',
+    icon: 'car',
+    subCategories: [
+      { id: 'cat-transport-cab', name: 'Cab & Auto', type: 'Expense', icon: 'car' },
+      { id: 'cat-transport-fuel', name: 'Fuel', type: 'Expense', icon: 'fuel' },
+      { id: 'cat-transport-travel', name: 'Flights', type: 'Expense', icon: 'plane' },
+    ],
+  },
+  {
+    id: 'cat-shopping',
+    name: 'Shopping',
+    type: 'Expense',
+    icon: 'shopping-bag',
+    subCategories: [
+      { id: 'cat-shop-clothes', name: 'Clothing', type: 'Expense', icon: 'shirt' },
+      { id: 'cat-shop-tech', name: 'Electronics', type: 'Expense', icon: 'laptop' },
+    ],
+  },
+  {
+    id: 'cat-bills',
+    name: 'Bills',
+    type: 'Expense',
+    icon: 'receipt',
+    subCategories: [
+      { id: 'cat-bills-power', name: 'Electricity', type: 'Expense', icon: 'zap' },
+      { id: 'cat-bills-mobile', name: 'Mobile & WiFi', type: 'Expense', icon: 'smartphone' },
+    ],
+  },
+  { id: 'cat-health', name: 'Health', type: 'Expense', icon: 'heart-pulse' },
+  { id: 'cat-entertainment', name: 'Entertainment', type: 'Expense', icon: 'film' },
+  { id: 'cat-education', name: 'Education', type: 'Expense', icon: 'graduation-cap' },
+  { id: 'cat-rent', name: 'Rent', type: 'Expense', icon: 'home' },
+  { id: 'cat-salary', name: 'Salary', type: 'Income', icon: 'briefcase' },
+  { id: 'cat-interest', name: 'Interest', type: 'Income', icon: 'percent' },
+  { id: 'cat-gifts', name: 'Gifts', type: 'Income', icon: 'gift' },
+  { id: 'cat-invest-mf', name: 'Mutual Funds', type: 'Investment', icon: 'trending-up' },
+  { id: 'cat-invest-bank', name: 'Fixed Deposit', type: 'Investment', icon: 'landmark' },
+  { id: 'cat-other', name: 'Other', type: 'Expense', icon: 'circle-dot' },
+];

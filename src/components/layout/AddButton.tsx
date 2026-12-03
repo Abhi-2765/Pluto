@@ -1,20 +1,40 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { usePathname } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Calendar,
   CalendarPlus,
   CreditCard,
+  HandCoins,
   Landmark,
+  PieChart,
   Plus,
   Target,
   TrendingUp,
+  User,
   UserPlus,
 } from 'lucide-react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import {
+  getArcMetrics,
+  getRadialNodePositions,
+  type RadialOption,
+} from '@/components/layout/RadialActionMenu';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
@@ -22,12 +42,36 @@ export const BAR_HEIGHT = 56;
 export const ADD_BUTTON_DIAMETER = 60;
 export const ADD_BUTTON_RING = 4;
 
+// 5-node Home Arc (symmetric around Expense dead-center at -90°)
+const HOME_RADIAL_OPTIONS: RadialOption[] = [
+  { id: '/bank-accounts', label: 'Accounts', color: '#14B8A6', Icon: Landmark },
+  { id: '/credit-cards', label: 'Cards', color: PlutoTheme.colors.amber, Icon: CreditCard },
+  { id: 'Expense', label: 'Expense', color: PlutoTheme.colors.red, Icon: ArrowDownLeft },
+  { id: '/loans', label: 'Loans', color: '#FF8080', Icon: Calendar },
+  { id: '/profile', label: 'Profile', color: PlutoTheme.colors.gold, Icon: User },
+];
+
+// 5-node Transaction Arc (left to right: Borrowed, Lent, Expense, Income, Transfer)
+const TX_RADIAL_OPTIONS: RadialOption[] = [
+  { id: 'Borrowed', label: 'Borrowed', color: '#A5B4FC', Icon: UserPlus },
+  { id: 'Lent', label: 'Lent', color: PlutoTheme.colors.amber, Icon: HandCoins },
+  { id: 'Expense', label: 'Expense', color: PlutoTheme.colors.red, Icon: ArrowDownLeft },
+  { id: 'Income', label: 'Income', color: PlutoTheme.colors.green, Icon: ArrowUpRight },
+  { id: 'Transfer', label: 'Transfer', color: PlutoTheme.colors.blue, Icon: ArrowLeftRight },
+];
+
+const PLAN_RADIAL_OPTIONS: RadialOption[] = [
+  { id: 'budget', label: 'Budget', color: PlutoTheme.colors.green, Icon: PieChart },
+  { id: 'goal', label: 'Goal', color: PlutoTheme.colors.gold, Icon: Target },
+];
+
 interface ActionConfig {
   id: string;
   label: string;
   colors: [string, string, string];
   glowColor: string;
   iconColor: string;
+  radialOptions?: RadialOption[];
   Icon: React.ComponentType<{
     size?: number;
     color?: string;
@@ -37,14 +81,27 @@ interface ActionConfig {
 
 const DEFAULT_ACTION: ActionConfig = {
   id: 'expense',
-  label: 'Add expense',
+  label: 'Add transaction',
   colors: ['#34FF9D', '#00E57A', '#00B862'],
   glowColor: PlutoTheme.colors.green,
   iconColor: PlutoTheme.colors.textOnGreen,
+  radialOptions: TX_RADIAL_OPTIONS,
+  Icon: Plus,
+};
+
+const HOME_ACTION: ActionConfig = {
+  id: 'home',
+  label: 'Quick actions',
+  colors: ['#34FF9D', '#00E57A', '#00B862'],
+  glowColor: PlutoTheme.colors.gold,
+  iconColor: PlutoTheme.colors.textOnGreen,
+  radialOptions: HOME_RADIAL_OPTIONS,
   Icon: Plus,
 };
 
 const ROUTE_ACTIONS: Record<string, ActionConfig> = {
+  '/': HOME_ACTION,
+  '/index': HOME_ACTION,
   '/invest': {
     id: 'invest',
     label: 'Add investment',
@@ -59,6 +116,7 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
     colors: ['#5E90FF', '#2F6BFF', '#1A4ED8'],
     glowColor: PlutoTheme.colors.blue,
     iconColor: PlutoTheme.colors.textPrimary,
+    radialOptions: PLAN_RADIAL_OPTIONS,
     Icon: Target,
   },
   '/bank-accounts': {
@@ -103,71 +161,195 @@ interface AddButtonProps {
 export function AddButton({ onPress, floating = false }: AddButtonProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { triggerAction } = useQuickAdd();
+  const {
+    isOpenSv,
+    openProgress,
+    fingerX,
+    fingerY,
+    hasPointer,
+    activeIndexSv,
+    originX,
+    originY,
+    prepareRadial,
+    setRadialVisible,
+    triggerAction,
+    hapticTick,
+    finishRadialDrag,
+  } = useQuickAdd();
+
+  const closingOnBegin = useSharedValue(0);
+
+  const iconRotateStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${openProgress.value * 45}deg` }],
+  }));
+
+  const isHome = pathname === '/' || pathname === '/index';
+  const config = ROUTE_ACTIONS[pathname] ?? DEFAULT_ACTION;
+  const { Icon, colors, glowColor, iconColor, id, label, radialOptions } =
+    config;
+  const gradId = `addGrad-${id}`;
+  const optionCount = radialOptions?.length ?? 0;
+
+  // Pre-warm radial options on route mount (0 mount delay on touch-down)
+  useEffect(() => {
+    if (radialOptions && !onPress) {
+      prepareRadial(id, radialOptions);
+    }
+  }, [id, radialOptions, onPress, prepareRadial]);
 
   if (pathname === '/profile') {
     return null;
   }
 
-  const isHome = pathname === '/' || pathname === '/index';
-  const config = ROUTE_ACTIONS[pathname] ?? DEFAULT_ACTION;
-  const { Icon, colors, glowColor, iconColor, id, label } = config;
-  const gradId = `addGrad-${id}`;
+  const handleNonRadialPress = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (onPress) {
+      onPress(id);
+    } else {
+      triggerAction(id);
+    }
+  };
+
+  const panGesture = Gesture.Pan()
+    .minDistance(0)
+    .onBegin(() => {
+      'worklet';
+      if (optionCount === 0) {
+        runOnJS(handleNonRadialPress)();
+        return;
+      }
+
+      if (isOpenSv.value === 1) {
+        closingOnBegin.value = 1;
+        isOpenSv.value = 0;
+        openProgress.value = withTiming(0, { duration: 100 });
+        hasPointer.value = false;
+        activeIndexSv.value = -1;
+        runOnJS(setRadialVisible)(false);
+      } else {
+        closingOnBegin.value = 0;
+        isOpenSv.value = 1;
+        fingerX.value = originX;
+        fingerY.value = originY;
+        hasPointer.value = false;
+        activeIndexSv.value = -1;
+        openProgress.value = withTiming(1, {
+          duration: 75,
+          easing: Easing.out(Easing.cubic),
+        });
+        runOnJS(setRadialVisible)(true);
+      }
+    })
+    .onUpdate((e) => {
+      'worklet';
+      if (optionCount === 0 || closingOnBegin.value === 1) return;
+
+      fingerX.value = e.absoluteX;
+      fingerY.value = e.absoluteY;
+      hasPointer.value = true;
+
+      const dist = Math.hypot(e.absoluteX - originX, e.absoluteY - originY);
+      const { minSelectDistance } = getArcMetrics(optionCount);
+      if (dist < minSelectDistance) {
+        if (activeIndexSv.value !== -1) {
+          activeIndexSv.value = -1;
+        }
+        return;
+      }
+
+      const positions = getRadialNodePositions(optionCount, originX, originY);
+      const clampedY = Math.min(e.absoluteY, originY);
+      const fingerDeg =
+        (Math.atan2(clampedY - originY, e.absoluteX - originX) * 180) / Math.PI;
+
+      let bestIdx = -1;
+      let bestDiff = 9999;
+      for (let i = 0; i < positions.length; i++) {
+        const diff = Math.abs(fingerDeg - positions[i].angleDeg);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = i;
+        }
+      }
+
+      const currentIdx = activeIndexSv.value;
+      if (bestIdx >= 0 && currentIdx >= 0 && bestIdx !== currentIdx) {
+        const currentDiff = Math.abs(
+          fingerDeg - positions[currentIdx].angleDeg
+        );
+        if (currentDiff < bestDiff * 1.1) {
+          return;
+        }
+      }
+
+      if (bestIdx !== currentIdx) {
+        activeIndexSv.value = bestIdx;
+        if (bestIdx >= 0) {
+          runOnJS(hapticTick)();
+        }
+      }
+    })
+    .onEnd((e) => {
+      'worklet';
+      if (optionCount === 0 || closingOnBegin.value === 1) {
+        closingOnBegin.value = 0;
+        return;
+      }
+      const moved = Math.hypot(e.translationX, e.translationY);
+      const wasDrag = moved >= 8;
+      runOnJS(finishRadialDrag)(activeIndexSv.value, wasDrag);
+    });
 
   const button = (
     <View style={styles.cutout}>
-      <Pressable
-        onPress={() => {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          if (onPress) {
-            onPress(id);
-          } else {
-            triggerAction(id);
-          }
-        }}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={({ pressed }) => [
-          styles.button,
-          { shadowColor: isHome ? '#E8C468' : glowColor },
-          pressed && styles.pressed,
-        ]}
-      >
-        {isHome ? (
-          <Image
-            source={require('../../../assets/images/pluto-logo.png')}
-            style={styles.planetImage}
-            contentFit="cover"
-          />
-        ) : (
-          <>
-            <Svg
-              width={ADD_BUTTON_DIAMETER}
-              height={ADD_BUTTON_DIAMETER}
-              style={StyleSheet.absoluteFill}
-            >
-              <Defs>
-                <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0%" stopColor={colors[0]} />
-                  <Stop offset="55%" stopColor={colors[1]} />
-                  <Stop offset="100%" stopColor={colors[2]} />
-                </LinearGradient>
-              </Defs>
-              <Rect
+      <GestureDetector gesture={panGesture}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          style={({ pressed }) => [
+            styles.button,
+            { shadowColor: isHome ? '#E8C468' : glowColor },
+            pressed && styles.pressed,
+          ]}
+        >
+          {isHome ? (
+            <Image
+              source={require('../../../assets/images/pluto-logo.png')}
+              style={styles.planetImage}
+              contentFit="cover"
+            />
+          ) : (
+            <>
+              <Svg
                 width={ADD_BUTTON_DIAMETER}
                 height={ADD_BUTTON_DIAMETER}
-                rx={ADD_BUTTON_DIAMETER / 2}
-                fill={`url(#${gradId})`}
-              />
-            </Svg>
-            <Icon size={23} color={iconColor} strokeWidth={2.2} />
-          </>
-        )}
-        <View
-          style={[StyleSheet.absoluteFill, styles.innerHighlight]}
-          pointerEvents="none"
-        />
-      </Pressable>
+                style={StyleSheet.absoluteFill}
+              >
+                <Defs>
+                  <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0%" stopColor={colors[0]} />
+                    <Stop offset="55%" stopColor={colors[1]} />
+                    <Stop offset="100%" stopColor={colors[2]} />
+                  </LinearGradient>
+                </Defs>
+                <Rect
+                  width={ADD_BUTTON_DIAMETER}
+                  height={ADD_BUTTON_DIAMETER}
+                  rx={ADD_BUTTON_DIAMETER / 2}
+                  fill={`url(#${gradId})`}
+                />
+              </Svg>
+              <Animated.View style={iconRotateStyle}>
+                <Icon size={23} color={iconColor} strokeWidth={2.2} />
+              </Animated.View>
+            </>
+          )}
+          <View
+            style={[StyleSheet.absoluteFill, styles.innerHighlight]}
+            pointerEvents="none"
+          />
+        </Pressable>
+      </GestureDetector>
     </View>
   );
 
