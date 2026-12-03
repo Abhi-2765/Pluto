@@ -6,12 +6,15 @@ import {
   ArrowLeftRight,
   CalendarCheck2,
   Home,
-  Plus,
   TrendingUp,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import {
+  ADD_BUTTON_DIAMETER,
+  ADD_BUTTON_RING,
+  AddButton,
+} from '@/components/layout/AddButton';
 import { PlutoTheme } from '@/theme/tokens';
 
 type ExpoTabBarProps = Parameters<
@@ -19,7 +22,7 @@ type ExpoTabBarProps = Parameters<
 >[0];
 
 interface BottomBarProps extends ExpoTabBarProps {
-  onAddPress?: () => void;
+  onAddPress?: (actionId: string) => void;
 }
 
 const TAB_CONFIG: Record<
@@ -40,8 +43,6 @@ const TAB_CONFIG: Record<
 };
 
 const BAR_HEIGHT = 56;
-const PLUS_DIAMETER = 60;
-const PLUS_MARGIN_RING = 4;
 
 export function BottomBar({
   state,
@@ -106,48 +107,8 @@ export function BottomBar({
         </View>
 
         <View style={styles.centerSlot}>
-          <View style={styles.plusCutout}>
-            <Pressable
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                onAddPress?.();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Add Expense"
-              style={({ pressed }) => [
-                styles.addButton,
-                pressed && styles.addPressed,
-              ]}
-            >
-              <Svg
-                width={PLUS_DIAMETER}
-                height={PLUS_DIAMETER}
-                style={StyleSheet.absoluteFill}
-              >
-                <Defs>
-                  <LinearGradient id="plusGrad" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0%" stopColor="#34FF9D" />
-                    <Stop offset="55%" stopColor="#00E57A" />
-                    <Stop offset="100%" stopColor="#00B862" />
-                  </LinearGradient>
-                </Defs>
-                <Rect
-                  width={PLUS_DIAMETER}
-                  height={PLUS_DIAMETER}
-                  rx={PLUS_DIAMETER / 2}
-                  fill="url(#plusGrad)"
-                />
-              </Svg>
-              <View
-                style={[StyleSheet.absoluteFill, styles.innerHighlight]}
-                pointerEvents="none"
-              />
-              <Plus
-                size={24}
-                color={PlutoTheme.colors.textOnGreen}
-                strokeWidth={2.35}
-              />
-            </Pressable>
+          <View style={styles.raised}>
+            <AddButton onPress={onAddPress} />
           </View>
         </View>
 
@@ -196,40 +157,12 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   centerSlot: {
-    width: PLUS_DIAMETER + PLUS_MARGIN_RING * 2 + 8,
+    width: ADD_BUTTON_DIAMETER + ADD_BUTTON_RING * 2 + 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusCutout: {
+  raised: {
     marginTop: -18,
-    width: PLUS_DIAMETER + PLUS_MARGIN_RING * 2,
-    height: PLUS_DIAMETER + PLUS_MARGIN_RING * 2,
-    borderRadius: PlutoTheme.radii.full,
-    backgroundColor: PlutoTheme.colors.canvas,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addButton: {
-    width: PLUS_DIAMETER,
-    height: PLUS_DIAMETER,
-    borderRadius: PlutoTheme.radii.full,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: PlutoTheme.colors.green,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  innerHighlight: {
-    borderRadius: PlutoTheme.radii.full,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.32)',
-  },
-  addPressed: {
-    transform: [{ scale: 0.94 }],
-    opacity: 0.92,
   },
   pressed: {
     opacity: 0.7,

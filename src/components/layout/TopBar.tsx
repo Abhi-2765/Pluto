@@ -1,21 +1,48 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Eye, EyeOff, Menu } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { ArrowLeft, Eye, EyeOff, Menu } from 'lucide-react-native';
 
 import { useHideBalances } from '@/hooks/useHideBalances';
+import { useMenuDrawer } from '@/hooks/useMenuDrawer';
 import { PlutoTheme } from '@/theme/tokens';
 
 interface TopBarProps {
   title?: string;
+  showBack?: boolean;
   onMenuPress?: () => void;
 }
 
-export function TopBar({ title = 'PLUTO', onMenuPress }: TopBarProps) {
+export function TopBar({
+  title = 'PLUTO',
+  showBack = false,
+  onMenuPress,
+}: TopBarProps) {
   const { hidden, toggleHidden } = useHideBalances();
+  const { openMenu } = useMenuDrawer();
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
+      <View style={styles.left}>
+        {showBack ? (
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityLabel="Go back"
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.backBtn, pressed && styles.pressed]}
+          >
+            <ArrowLeft
+              size={20}
+              color={PlutoTheme.colors.textPrimary}
+              strokeWidth={1.75}
+            />
+          </Pressable>
+        ) : null}
+        <Text style={[styles.title, showBack && styles.detailTitle]}>
+          {title}
+        </Text>
+      </View>
+
       <View style={styles.actions}>
         <Pressable
           onPress={toggleHidden}
@@ -24,20 +51,34 @@ export function TopBar({ title = 'PLUTO', onMenuPress }: TopBarProps) {
           style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
         >
           {hidden ? (
-            <EyeOff size={20} color={PlutoTheme.colors.textSecondary} strokeWidth={1.75} />
+            <EyeOff
+              size={20}
+              color={PlutoTheme.colors.textSecondary}
+              strokeWidth={1.75}
+            />
           ) : (
-            <Eye size={20} color={PlutoTheme.colors.textSecondary} strokeWidth={1.75} />
+            <Eye
+              size={20}
+              color={PlutoTheme.colors.textSecondary}
+              strokeWidth={1.75}
+            />
           )}
         </Pressable>
 
-        <Pressable
-          onPress={onMenuPress}
-          accessibilityLabel="Open menu"
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-        >
-          <Menu size={20} color={PlutoTheme.colors.textSecondary} strokeWidth={1.75} />
-        </Pressable>
+        {!showBack ? (
+          <Pressable
+            onPress={onMenuPress ?? openMenu}
+            accessibilityLabel="Open menu"
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+          >
+            <Menu
+              size={20}
+              color={PlutoTheme.colors.textSecondary}
+              strokeWidth={1.75}
+            />
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -54,6 +95,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  left: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+  },
+  backBtn: {
+    width: PlutoTheme.spacing.minTouchTarget,
+    height: PlutoTheme.spacing.minTouchTarget,
+    marginLeft: -12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: {
     fontFamily: PlutoTheme.typography.fontFamily.bold,
     fontSize: 22,
@@ -61,6 +115,11 @@ const styles = StyleSheet.create({
     letterSpacing: 3.2,
     textTransform: 'uppercase',
     color: PlutoTheme.colors.textPrimary,
+  },
+  detailTitle: {
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: 1.2,
   },
   actions: {
     flexDirection: 'row',

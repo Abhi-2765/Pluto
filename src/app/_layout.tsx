@@ -9,9 +9,12 @@ import {
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { MenuDrawer } from '@/components/layout/MenuDrawer';
 import { HideBalancesProvider } from '@/hooks/useHideBalances';
+import { MenuDrawerProvider } from '@/hooks/useMenuDrawer';
 import { PlutoTheme } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync();
@@ -37,6 +40,10 @@ export default function RootLayout() {
   });
 
   useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(PlutoTheme.colors.canvas);
+  }, []);
+
+  useEffect(() => {
     if (fontsLoaded) {
       void SplashScreen.hideAsync();
     }
@@ -49,10 +56,18 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <HideBalancesProvider>
-        <ThemeProvider value={PlutoNavigationTheme}>
-          <StatusBar style="light" />
-          <Stack screenOptions={{ headerShown: false }} />
-        </ThemeProvider>
+        <MenuDrawerProvider>
+          <ThemeProvider value={PlutoNavigationTheme}>
+            <StatusBar style="light" />
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
+              }}
+            />
+            <MenuDrawer />
+          </ThemeProvider>
+        </MenuDrawerProvider>
       </HideBalancesProvider>
     </SafeAreaProvider>
   );

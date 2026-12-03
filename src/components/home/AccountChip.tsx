@@ -1,5 +1,8 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { Plus } from 'lucide-react-native';
 
 import { AmountText } from '@/components/ui/AmountText';
 import { PlutoTheme } from '@/theme/tokens';
@@ -34,6 +37,26 @@ export function AccountChip({ accounts }: AccountChipProps) {
             <AmountText amount={account.balance} style={styles.balance} />
           </View>
         ))}
+
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            router.push('/bank-accounts');
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Add account"
+          style={({ pressed }) => [
+            styles.addCard,
+            pressed && styles.addCardPressed,
+          ]}
+        >
+          <Plus
+            size={20}
+            color={PlutoTheme.colors.textSecondary}
+            strokeWidth={1.75}
+          />
+          <Text style={styles.addCardLabel}>Add account</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -85,5 +108,26 @@ const styles = StyleSheet.create({
     lineHeight: 38,
     letterSpacing: -0.9,
     color: PlutoTheme.colors.gold,
+  },
+  addCard: {
+    width: CARD_WIDTH,
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: PlutoTheme.colors.glassBorder,
+    borderRadius: PlutoTheme.radii.glass,
+    padding: PlutoTheme.spacing.screenPadding,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: PlutoTheme.spacing.sm,
+  },
+  addCardPressed: {
+    opacity: 0.65,
+  },
+  addCardLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: PlutoTheme.typography.secondary.fontSize,
+    lineHeight: PlutoTheme.typography.secondary.lineHeight,
+    color: PlutoTheme.colors.textSecondary,
   },
 });
