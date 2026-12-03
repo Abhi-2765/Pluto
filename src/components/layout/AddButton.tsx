@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
 export const BAR_HEIGHT = 56;
@@ -102,6 +103,7 @@ interface AddButtonProps {
 export function AddButton({ onPress, floating = false }: AddButtonProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { triggerAction } = useQuickAdd();
 
   if (pathname === '/profile') {
     return null;
@@ -117,7 +119,11 @@ export function AddButton({ onPress, floating = false }: AddButtonProps) {
       <Pressable
         onPress={() => {
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          onPress?.(id);
+          if (onPress) {
+            onPress(id);
+          } else {
+            triggerAction(id);
+          }
         }}
         accessibilityRole="button"
         accessibilityLabel={label}

@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MenuDrawer } from '@/components/layout/MenuDrawer';
 import { HideBalancesProvider } from '@/hooks/useHideBalances';
 import { MenuDrawerProvider } from '@/hooks/useMenuDrawer';
+import { QuickAddProvider } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync();
@@ -57,16 +58,18 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <HideBalancesProvider>
         <MenuDrawerProvider>
-          <ThemeProvider value={PlutoNavigationTheme}>
-            <StatusBar style="light" />
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
-              }}
-            />
-            <MenuDrawer />
-          </ThemeProvider>
+          <QuickAddProvider>
+            <ThemeProvider value={PlutoNavigationTheme}>
+              <StatusBar style="light" />
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
+                }}
+              />
+              <MenuDrawer />
+            </ThemeProvider>
+          </QuickAddProvider>
         </MenuDrawerProvider>
       </HideBalancesProvider>
     </SafeAreaProvider>
