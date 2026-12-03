@@ -7,7 +7,31 @@ export interface BankAccount {
   balance: number;
 }
 
-export type TransactionTone = 'expense' | 'income' | 'transfer' | 'investment' | 'neutral';
+export type TransactionTone =
+  | 'expense'
+  | 'income'
+  | 'transfer'
+  | 'investment'
+  | 'neutral';
+
+export type TransactionIconKey =
+  | 'coffee'
+  | 'bag'
+  | 'transfer'
+  | 'income'
+  | 'fuel'
+  | 'car'
+  | 'tv'
+  | 'wifi';
+
+export type LedgerFilterOption =
+  | 'All'
+  | 'Expenses'
+  | 'Income'
+  | 'Transfers'
+  | 'Lent & Borrowed';
+
+export type TransactionKind = 'expense' | 'income' | 'transfer' | 'lending';
 
 export interface ActivityTransaction {
   id: string;
@@ -16,6 +40,9 @@ export interface ActivityTransaction {
   amount: number;
   tone: TransactionTone;
   showSign?: boolean;
+  icon?: TransactionIconKey;
+  badge?: string;
+  kind?: TransactionKind;
 }
 
 export interface DayActivity {
@@ -24,4 +51,25 @@ export interface DayActivity {
   income: number;
   items: ActivityTransaction[];
   more: ActivityTransaction[];
+}
+
+export interface CategorySlice {
+  label: string;
+  pct: number;
+  amount: number;
+  color: string;
+}
+
+export interface TransactionGroup {
+  label: string;
+  items: ActivityTransaction[];
+}
+
+export interface MonthTransactions {
+  key: string; // YYYY-MM
+  label: string;
+  spent: number;
+  income: number;
+  categories: CategorySlice[];
+  groups: TransactionGroup[];
 }

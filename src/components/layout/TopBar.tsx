@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
   left: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 10,
     flexShrink: 1,
   },
   backBtn: {
@@ -111,10 +111,12 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: PlutoTheme.typography.fontFamily.bold,
     fontSize: 22,
-    lineHeight: 28,
+    lineHeight: 24,
     letterSpacing: 3.2,
     textTransform: 'uppercase',
     color: PlutoTheme.colors.textPrimary,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   detailTitle: {
     fontSize: 18,

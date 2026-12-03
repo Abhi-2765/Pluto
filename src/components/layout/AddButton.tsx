@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
 import { usePathname } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
@@ -106,6 +107,7 @@ export function AddButton({ onPress, floating = false }: AddButtonProps) {
     return null;
   }
 
+  const isHome = pathname === '/' || pathname === '/index';
   const config = ROUTE_ACTIONS[pathname] ?? DEFAULT_ACTION;
   const { Icon, colors, glowColor, iconColor, id, label } = config;
   const gradId = `addGrad-${id}`;
@@ -121,34 +123,44 @@ export function AddButton({ onPress, floating = false }: AddButtonProps) {
         accessibilityLabel={label}
         style={({ pressed }) => [
           styles.button,
-          { shadowColor: glowColor },
+          { shadowColor: isHome ? '#E8C468' : glowColor },
           pressed && styles.pressed,
         ]}
       >
-        <Svg
-          width={ADD_BUTTON_DIAMETER}
-          height={ADD_BUTTON_DIAMETER}
-          style={StyleSheet.absoluteFill}
-        >
-          <Defs>
-            <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={colors[0]} />
-              <Stop offset="55%" stopColor={colors[1]} />
-              <Stop offset="100%" stopColor={colors[2]} />
-            </LinearGradient>
-          </Defs>
-          <Rect
-            width={ADD_BUTTON_DIAMETER}
-            height={ADD_BUTTON_DIAMETER}
-            rx={ADD_BUTTON_DIAMETER / 2}
-            fill={`url(#${gradId})`}
+        {isHome ? (
+          <Image
+            source={require('../../../assets/images/pluto-logo.png')}
+            style={styles.planetImage}
+            contentFit="cover"
           />
-        </Svg>
+        ) : (
+          <>
+            <Svg
+              width={ADD_BUTTON_DIAMETER}
+              height={ADD_BUTTON_DIAMETER}
+              style={StyleSheet.absoluteFill}
+            >
+              <Defs>
+                <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0%" stopColor={colors[0]} />
+                  <Stop offset="55%" stopColor={colors[1]} />
+                  <Stop offset="100%" stopColor={colors[2]} />
+                </LinearGradient>
+              </Defs>
+              <Rect
+                width={ADD_BUTTON_DIAMETER}
+                height={ADD_BUTTON_DIAMETER}
+                rx={ADD_BUTTON_DIAMETER / 2}
+                fill={`url(#${gradId})`}
+              />
+            </Svg>
+            <Icon size={23} color={iconColor} strokeWidth={2.2} />
+          </>
+        )}
         <View
           style={[StyleSheet.absoluteFill, styles.innerHighlight]}
           pointerEvents="none"
         />
-        <Icon size={23} color={iconColor} strokeWidth={2.2} />
       </Pressable>
     </View>
   );
@@ -205,15 +217,20 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: PlutoTheme.colors.canvas,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 10,
     elevation: 6,
   },
+  planetImage: {
+    width: ADD_BUTTON_DIAMETER,
+    height: ADD_BUTTON_DIAMETER,
+  },
   innerHighlight: {
     borderRadius: PlutoTheme.radii.full,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.32)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   pressed: {
     transform: [{ scale: 0.94 }],
