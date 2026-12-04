@@ -1,21 +1,12 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import {
-  ArrowRight,
-  ArrowUp,
-  Car,
-  Coffee,
-  Fuel,
-  ShoppingBag,
-  Tv,
-  Wifi,
-} from 'lucide-react-native';
 
 import { AmountText } from '@/components/ui/AmountText';
+import { CategoryBadge, withHexAlpha } from '@/components/ui/CategoryIcon';
+import { SYSTEM_TX_META } from '@/data/mockCategories';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
   ActivityTransaction,
-  TransactionIconKey,
   TransactionTone,
 } from '@/types/finance';
 
@@ -27,18 +18,12 @@ const TONE_COLOR: Record<TransactionTone, string> = {
   neutral: PlutoTheme.colors.textSecondary,
 };
 
-const ICON_MAP: Record<
-  TransactionIconKey,
-  React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
-> = {
-  coffee: Coffee,
-  bag: ShoppingBag,
-  transfer: ArrowRight,
-  income: ArrowUp,
-  fuel: Fuel,
-  car: Car,
-  tv: Tv,
-  wifi: Wifi,
+const TONE_DEFAULT_EMOJI: Record<TransactionTone, string> = {
+  expense: SYSTEM_TX_META.expense.emoji,
+  income: SYSTEM_TX_META.income.emoji,
+  transfer: SYSTEM_TX_META.transfer.emoji,
+  investment: '📈',
+  neutral: '•',
 };
 
 interface TransactionRowProps {
@@ -46,31 +31,53 @@ interface TransactionRowProps {
 }
 
 export function TransactionRow({ item }: TransactionRowProps) {
-  const Icon = item.icon ? ICON_MAP[item.icon] : null;
-  const iconColor =
-    item.tone === 'income'
-      ? PlutoTheme.colors.green
-      : item.tone === 'transfer'
-        ? PlutoTheme.colors.blue
-        : PlutoTheme.colors.textSecondary;
+  const isPlaceholder = item.tone === 'neutral' && !item.emoji;
+  const resolvedEmoji = item.emoji ?? TONE_DEFAULT_EMOJI[item.tone];
+  const accentColor = item.categoryColor ?? TONE_COLOR[item.tone];
+
+  const metaLine =
+    item.note &&
+    item.note.trim().length > 0 &&
+    !item.meta.toLowerCase().includes(item.note.trim().toLowerCase()) &&
+    item.title.toLowerCase() !== item.note.trim().toLowerCase()
+      ? `${item.meta} · ${item.note.trim()}`
+      : item.meta;
 
   return (
     <View style={styles.row}>
       <View style={styles.leftRow}>
-        {Icon ? (
-          <Icon size={20} color={iconColor} strokeWidth={1.75} />
+        {!isPlaceholder ? (
+          <CategoryBadge
+            emoji={resolvedEmoji}
+            color={accentColor}
+            size={42}
+            emojiSize={20}
+          />
         ) : null}
+
         <View style={styles.leftText}>
           <View style={styles.titleRow}>
             <Text style={styles.title} numberOfLines={1}>
               {item.title}
             </Text>
             {item.badge ? (
-              <Text style={styles.badge}>{item.badge}</Text>
+              <View
+                style={[
+                  styles.badgePill,
+                  {
+                    backgroundColor: withHexAlpha(accentColor, 0.12),
+                    borderColor: withHexAlpha(accentColor, 0.25),
+                  },
+                ]}
+              >
+                <Text style={[styles.badgeText, { color: accentColor }]}>
+                  {item.badge}
+                </Text>
+              </View>
             ) : null}
           </View>
           <Text style={styles.meta} numberOfLines={1}>
-            {item.meta}
+            {metaLine}
           </Text>
         </View>
       </View>
@@ -106,7 +113,7 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: 6,
   },
   title: {
@@ -117,11 +124,17 @@ const styles = StyleSheet.create({
     color: PlutoTheme.colors.textPrimary,
     flexShrink: 1,
   },
-  badge: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.caption.fontSize,
-    lineHeight: PlutoTheme.typography.caption.lineHeight,
-    color: PlutoTheme.colors.textSecondary,
+  badgePill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  badgeText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 10,
+    lineHeight: 13,
   },
   meta: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,

@@ -16,18 +16,17 @@ import {
   computeDebtFreeLabel,
   computeMonthlyEquivalentEmi,
   getFrequencyUnit,
-  MOCK_LOANS,
 } from '@/data/mockLoans';
-import { useAccounts } from '@/hooks/useAccounts';
+import { useLoans } from '@/hooks/useLoans';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { LoanItem } from '@/types/finance';
 
 export function LoansScreen() {
-  const { recordExpenseTransaction } = useAccounts();
+  const { loans, createLoan, updateLoan, deleteLoan, payInstallment } =
+    useLoans();
   const { registerHandler } = useQuickAdd();
 
-  const [loans, setLoans] = useState<LoanItem[]>(MOCK_LOANS);
   const [loanModalOpen, setLoanModalOpen] = useState(false);
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<LoanItem | null>(null);
@@ -63,54 +62,25 @@ export function LoansScreen() {
   }, [loans]);
 
   const handleCreateLoan = (input: LoanInput) => {
-    setLoans((prev) => [{ id: `loan-${Date.now()}`, ...input }, ...prev]);
+    createLoan(input);
   };
 
   const handleUpdateLoan = (id: string, input: LoanInput) => {
-    setLoans((prev) =>
-      prev.map((item) => (item.id === id ? { id, ...input } : item))
-    );
+    updateLoan(id, input);
   };
 
   const handleDeleteLoan = (id: string) => {
-    setLoans((prev) => prev.filter((item) => item.id !== id));
+    deleteLoan(id);
   };
 
-  const handlePayInstallment = ({
-    loanId,
-    amount,
-    accountId,
-  }: {
+  const handlePayInstallment = (payload: {
     loanId: string;
     amount: number;
     accountId?: string;
+    dateKey?: string;
+    note?: string;
   }) => {
-    const target = loans.find((l) => l.id === loanId);
-    if (!target) return;
-
-    setLoans((prev) =>
-      prev.map((loan) => {
-        if (loan.id !== loanId) return loan;
-        const nextOutstanding = Math.max(0, loan.outstanding - amount);
-        const nextPaid = Math.min(
-          loan.totalInstallments,
-          loan.paidInstallments + 1
-        );
-        return {
-          ...loan,
-          outstanding: nextOutstanding,
-          paidInstallments: nextPaid,
-          isCurrentPeriodPaid: true,
-        };
-      })
-    );
-
-    recordExpenseTransaction({
-      title: target.name,
-      amount,
-      accountId,
-      badge: 'EMI',
-    });
+    payInstallment(payload);
   };
 
   return (

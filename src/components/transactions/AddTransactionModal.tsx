@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { FileText, Paperclip, Plus } from 'lucide-react-native';
+import { FileText, Grid2x2, Paperclip, Plus } from 'lucide-react-native';
 
 import { CategoryModal } from '@/components/transactions/CategoryModal';
-import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import {
+  getCategoryAccentColor,
+  withHexAlpha,
+} from '@/components/ui/CategoryIcon';
+import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { Divider } from '@/components/ui/Divider';
 import {
   HeroAmountInput,
@@ -20,22 +24,49 @@ import {
   type PickerOption,
   SearchablePickerField,
 } from '@/components/ui/SearchablePickerField';
-import { DEFAULT_CATEGORIES } from '@/data/mockCategories';
-import { MOCK_BUDGETS } from '@/data/mockPlan';
 import { useAccounts } from '@/hooks/useAccounts';
+import { useCreditCards } from '@/hooks/useCreditCards';
+import { useInvestments } from '@/hooks/useInvestments';
+import { useLending } from '@/hooks/useLending';
+import { usePlan } from '@/hooks/usePlan';
 import { PlutoTheme } from '@/theme/tokens';
-import type { CategoryItem, TxModalType } from '@/types/finance';
+import type {
+  CategoryItem,
+  InvestmentCategory,
+  TxModalType,
+} from '@/types/finance';
+import {
+  getTodayDate,
+  mapTxTypeToCategoryType,
+  TODAY_DATE_KEY,
+  toDateKey,
+} from '@/utils/ledger';
 
 const PAYMENT_METHODS = ['UPI', 'Debit card', 'Credit card', 'Cash'] as const;
 const REPEATS = ['Once', 'Weekly', 'Monthly', 'Quarterly', 'Yearly'] as const;
-const AVENUES = [
-  'Mutual fund',
-  'Stock',
-  'Bond',
+const AVENUES: readonly InvestmentCategory[] = [
+  'Mutual Funds',
+  'Stocks',
+  'ETFs',
+  'Bonds',
   'Gold',
   'Silver',
-  'Other',
-] as const;
+  'F&O',
+  'Commodities',
+];
+
+function mapCategoryToAvenue(catName?: string): InvestmentCategory {
+  if (!catName) return 'Mutual Funds';
+  const lower = catName.toLowerCase();
+  if (lower.includes('stock')) return 'Stocks';
+  if (lower.includes('etf')) return 'ETFs';
+  if (lower.includes('bond')) return 'Bonds';
+  if (lower.includes('gold')) return 'Gold';
+  if (lower.includes('silver')) return 'Silver';
+  if (lower.includes('f&o') || lower.includes('deriv')) return 'F&O';
+  if (lower.includes('commod')) return 'Commodities';
+  return 'Mutual Funds';
+}
 
 interface AddTransactionModalProps {
   visible: boolean;
@@ -48,17 +79,25 @@ export function AddTransactionModal({
   initialType = 'Expense',
   onClose,
 }: AddTransactionModalProps) {
-  const { accounts } = useAccounts();
+  const {
+    accounts,
+    categories,
+    setCategories,
+    recordExpenseTransaction,
+    recordIncomeTransaction,
+    recordTransferTransaction,
+  } = useAccounts();
+  const { investments, createHolding, addHoldingTransaction } = useInvestments();
+  const { friends, addFriend, submitSplit } = useLending();
+  const { budgets, recordBudgetSpend } = usePlan();
+  const { addCardSpend } = useCreditCards();
+
   const [txType, setTxType] = useState<TxModalType>(initialType);
   const [amount, setAmount] = useState('');
-  const [categories, setCategories] =
-    useState<CategoryItem[]>(DEFAULT_CATEGORIES);
   const [category, setCategory] = useState<CategoryItem | null>(null);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
-  const [txDate, setTxDate] = useState<Date | null>(
-    () => new Date(2026, 11, 3)
-  );
+  const [txDate, setTxDate] = useState<Date | null>(getTodayDate);
   const [paymentMethod, setPaymentMethod] = useState<string>('UPI');
   const [account, setAccount] = useState<string>(
     accounts[0]?.name ?? 'No account'
@@ -73,23 +112,32 @@ export function AddTransactionModal({
   const [person, setPerson] = useState('');
   const [dueDate, setDueDate] = useState<Date | null>(null);
 
-  const [avenue, setAvenue] = useState<string>('Mutual fund');
+  const [avenue, setAvenue] = useState<InvestmentCategory>('Mutual Funds');
+  const [holdingName, setHoldingName] = useState('');
   const [isSip, setIsSip] = useState(false);
-  const [sipFrequency, setSipFrequency] = useState<string>('Monthly');
+  const [sipFrequency, setSipFrequency] = useState<
+    'Weekly' | 'Monthly' | 'Quarterly' | 'Yearly'
+  >('Monthly');
 
   const [note, setNote] = useState('');
   const [receipts, setReceipts] = useState<string[]>([]);
 
   const accountNames = useMemo(
-    () =>
-      accounts.length > 0 ? accounts.map((a) => a.name) : ['No account'],
+    () => (accounts.length > 0 ? accounts.map((a) => a.name) : ['No account']),
     [accounts]
+  );
+
+  const activeCategoryType = mapTxTypeToCategoryType(txType);
+  const stripCategories = useMemo(
+    () => categories.filter((c) => c.type === activeCategoryType),
+    [categories, activeCategoryType]
   );
 
   useEffect(() => {
     if (visible) {
       setTxType(initialType);
       setCategory(null);
+      setTxDate(getTodayDate());
       if (accounts.length > 0 && !accounts.some((a) => a.name === account)) {
         setAccount(accounts[0].name);
       }
@@ -103,6 +151,7 @@ export function AddTransactionModal({
   }, [visible, initialType, accounts, account, toAccount]);
 
   const numericAmount = parseRuledAmount(amount);
+  const accentColor = category?.color ?? getCategoryAccentColor(txType);
 
   const canSave = useMemo(() => {
     if (!numericAmount || numericAmount <= 0) return false;
@@ -115,15 +164,139 @@ export function AddTransactionModal({
     return true;
   }, [numericAmount, txType, category, source, person, account, toAccount]);
 
-  const handleSave = () => {
+  const handleSelectCategory = (cat: CategoryItem) => {
+    void Haptics.selectionAsync();
+    setCategory(cat);
+    if (txType === 'Investment') {
+      setAvenue(mapCategoryToAvenue(cat.name));
+    }
+  };
+
+  const handleSave = async () => {
     if (!canSave) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+    const dateObj = txDate ?? getTodayDate();
+    const dateKey = txDate ? toDateKey(txDate) : TODAY_DATE_KEY;
+    const dateLabel = formatCalendarDate(dateObj);
+    const matchedAccount = accounts.find((a) => a.name === account);
+    const trimmedNote = note.trim() || undefined;
+    const metaParts: string[] = [];
+    if (trimmedNote) metaParts.push(trimmedNote);
+    if (repeats !== 'Once') metaParts.push(`Repeats: ${repeats}`);
+    if (dueDate) metaParts.push(`Due: ${formatCalendarDate(dueDate)}`);
+    if (receipts.length > 0) {
+      metaParts.push(
+        `${receipts.length} receipt${receipts.length > 1 ? 's' : ''}`
+      );
+    }
+    const finalNote = metaParts.length > 0 ? metaParts.join(' · ') : undefined;
+
+    if (txType === 'Expense' && category) {
+      recordExpenseTransaction({
+        title: trimmedNote || category.name,
+        amount: numericAmount,
+        accountId: matchedAccount?.id,
+        emoji: category.emoji,
+        categoryId: category.id,
+        categoryName: category.name,
+        categoryColor: category.color,
+        metaPrefix: paymentMethod,
+        kind: 'expense',
+        note: finalNote,
+        dateKey,
+      });
+      if (budget !== 'None') {
+        recordBudgetSpend(budget, numericAmount);
+      }
+      if (paymentMethod === 'Credit card') {
+        addCardSpend(undefined, numericAmount);
+      }
+    } else if (txType === 'Income' && category) {
+      recordIncomeTransaction({
+        title: source.trim() || category.name,
+        amount: numericAmount,
+        accountId: matchedAccount?.id,
+        emoji: category.emoji,
+        categoryId: category.id,
+        categoryName: category.name,
+        categoryColor: category.color,
+        metaPrefix: category.name,
+        kind: 'income',
+        note: finalNote,
+        dateKey,
+      });
+    } else if (txType === 'Transfer') {
+      const toAcc = accounts.find((a) => a.name === toAccount);
+      if (matchedAccount && toAcc) {
+        recordTransferTransaction({
+          fromAccountId: matchedAccount.id,
+          toAccountId: toAcc.id,
+          amount: numericAmount,
+          dateKey,
+          emoji: category?.emoji ?? '🔄',
+          categoryId: category?.id ?? 'trf-self',
+          categoryName: category?.name ?? 'Self Transfer',
+          categoryColor: category?.color ?? '#2F6BFF',
+          note: finalNote,
+        });
+      }
+    } else if (txType === 'Lent' || txType === 'Borrowed') {
+      const personName = person.trim();
+      const existingFriend = friends.find(
+        (f) => f.name.toLowerCase() === personName.toLowerCase()
+      );
+      const targetFriend = existingFriend ?? (await addFriend(personName));
+      submitSplit({
+        targetKind: 'Friend',
+        targetId: targetFriend.id,
+        title: trimmedNote || category?.name || txType,
+        amount: numericAmount,
+        direction: txType === 'Lent' ? 'owed_to_you' : 'you_owe',
+        dateLabel,
+        accountId: matchedAccount?.id,
+        note: finalNote,
+      });
+    } else if (txType === 'Investment') {
+      const targetName =
+        holdingName.trim() || category?.name || `${avenue} Buy`;
+      const existingHolding = investments.find(
+        (inv) =>
+          inv.name.toLowerCase() === targetName.toLowerCase() &&
+          inv.category === avenue
+      );
+      if (existingHolding) {
+        addHoldingTransaction(existingHolding.id, {
+          dateLabel,
+          type: isSip ? 'SIP' : 'Buy',
+          amount: numericAmount,
+          accountId: matchedAccount?.id,
+          note: finalNote,
+        });
+      } else {
+        createHolding(
+          {
+            name: targetName,
+            category: avenue,
+            invested: numericAmount,
+            isSip,
+            sipAmount: isSip ? numericAmount : undefined,
+            sipStatus: isSip ? 'Active' : undefined,
+            sipFrequency: isSip ? sipFrequency : undefined,
+            nextSipLabel: isSip ? 'Next cycle' : undefined,
+          },
+          matchedAccount?.id
+        );
+      }
+    }
+
     setAmount('');
     setCategory(null);
     setNote('');
     setReceipts([]);
     setSource('');
     setPerson('');
+    setHoldingName('');
     onClose();
   };
 
@@ -132,29 +305,17 @@ export function AddTransactionModal({
     setReceipts((prev) => [...prev, `Receipt_${prev.length + 1}.jpg`]);
   };
 
-  const handleCreateCategory = (
-    created: CategoryItem,
-    parentId?: string
-  ) => {
-    if (!parentId) {
-      setCategories((prev) => [created, ...prev]);
-      return;
+  const handleChangeCategories = (next: CategoryItem[]) => {
+    setCategories(next);
+    if (category) {
+      const updated = next.find((c) => c.id === category.id);
+      setCategory(updated ?? null);
     }
-    setCategories((prev) =>
-      prev.map((cat) =>
-        cat.id === parentId
-          ? {
-              ...cat,
-              subCategories: [...(cat.subCategories ?? []), created],
-            }
-          : cat
-      )
-    );
   };
 
   const budgetOptions: PickerOption[] = [
     { id: 'b-none', label: 'None', group: 'OPTIONAL' },
-    ...MOCK_BUDGETS.map((b) => ({
+    ...budgets.map((b) => ({
       id: b.id,
       label: b.name,
       group: b.recurrence.toUpperCase(),
@@ -166,6 +327,8 @@ export function AddTransactionModal({
       visible={visible}
       title={`Add ${txType.toLowerCase()}`}
       onClose={onClose}
+      expandable
+      initialRatio={0.8}
       overlayModal={
         <CategoryModal
           visible={categoryModalOpen}
@@ -173,10 +336,10 @@ export function AddTransactionModal({
           categories={categories}
           selectedId={category?.id}
           onSelect={(cat) => {
-            setCategory(cat);
+            handleSelectCategory(cat);
             setCategoryModalOpen(false);
           }}
-          onCreateCategory={handleCreateCategory}
+          onChangeCategories={handleChangeCategories}
           onClose={() => setCategoryModalOpen(false)}
         />
       }
@@ -184,38 +347,104 @@ export function AddTransactionModal({
       <HeroAmountInput
         value={amount}
         onChangeText={setAmount}
-        accentColor={txType === 'Expense' ? PlutoTheme.colors.red : undefined}
+        accentColor={accentColor}
         leftSlot={
-          txType !== 'Transfer' ? (
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setCategoryModalOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Choose category"
+            style={[
+              styles.catSquare,
+              category && {
+                borderColor: category.color,
+                backgroundColor: withHexAlpha(category.color, 0.16),
+              },
+            ]}
+          >
+            {category ? (
+              <Text style={styles.heroEmoji}>{category.emoji}</Text>
+            ) : (
+              <Plus size={28} color={accentColor} strokeWidth={1.75} />
+            )}
+          </Pressable>
+        }
+      />
+
+      {/* Cashew-style Clean Emoji Category Rail */}
+      {txType !== 'Transfer' ? (
+        <>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.catRail}
+          >
+            {stripCategories.map((cat) => {
+              const isSelected = category?.id === cat.id;
+              return (
+                <Pressable
+                  key={cat.id}
+                  onPress={() => handleSelectCategory(cat)}
+                  style={({ pressed }) => [
+                    styles.catRailItem,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.catCircle,
+                      {
+                        backgroundColor: withHexAlpha(
+                          cat.color,
+                          isSelected ? 0.24 : 0.12
+                        ),
+                        borderColor: isSelected
+                          ? cat.color
+                          : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Text style={styles.catCircleEmoji}>{cat.emoji}</Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.catRailName,
+                      isSelected && {
+                        color: PlutoTheme.colors.textPrimary,
+                        fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+                      },
+                    ]}
+                  >
+                    {cat.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+
             <Pressable
               onPress={() => {
                 void Haptics.selectionAsync();
                 setCategoryModalOpen(true);
               }}
-              accessibilityRole="button"
-              accessibilityLabel="Choose category"
-              style={[
-                styles.catSquare,
-                category && styles.catSquareSelected,
+              style={({ pressed }) => [
+                styles.catRailItem,
+                pressed && styles.pressed,
               ]}
             >
-              {category ? (
-                <CategoryIcon
-                  name={category.icon}
-                  size={24}
-                  color={PlutoTheme.colors.green}
-                />
-              ) : (
-                <Plus
-                  size={24}
-                  color={PlutoTheme.colors.textPrimary}
-                  strokeWidth={1.75}
-                />
-              )}
+              <View style={styles.catCircleMore}>
+                <Grid2x2 size={20} color={accentColor} strokeWidth={1.75} />
+              </View>
+              <Text style={[styles.catRailName, { color: accentColor }]}>
+                All
+              </Text>
             </Pressable>
-          ) : null
-        }
-      />
+          </ScrollView>
+          <Divider />
+        </>
+      ) : null}
 
       {txType === 'Expense' ? (
         <>
@@ -301,12 +530,18 @@ export function AddTransactionModal({
 
       {txType === 'Investment' ? (
         <>
+          <RuledInputRow
+            label="Holding"
+            value={holdingName}
+            onChangeText={setHoldingName}
+            placeholder="e.g. Nifty 50 Index"
+          />
           <RuledDropdownRow
             label="Avenue"
             menuTitle="INVESTMENT AVENUE"
             options={AVENUES}
             value={avenue}
-            onChange={setAvenue}
+            onChange={(val) => setAvenue(val as InvestmentCategory)}
           />
           <RuledDateRow label="Date" value={txDate} onChange={setTxDate} />
           <RuledDropdownRow
@@ -328,7 +563,11 @@ export function AddTransactionModal({
               menuTitle="SIP FREQUENCY"
               options={REPEATS.slice(1)}
               value={sipFrequency}
-              onChange={setSipFrequency}
+              onChange={(v) =>
+                setSipFrequency(
+                  v as 'Weekly' | 'Monthly' | 'Quarterly' | 'Yearly'
+                )
+              }
             />
           ) : null}
         </>
@@ -401,15 +640,51 @@ const styles = StyleSheet.create({
   catSquare: {
     width: 60,
     height: 60,
-    borderRadius: 6,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    backgroundColor: '#080808',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: '#0E0E10',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  catSquareSelected: {
-    borderColor: PlutoTheme.colors.green,
+  heroEmoji: {
+    fontSize: 30,
+  },
+  catRail: {
+    paddingVertical: 14,
+    gap: 14,
+  },
+  catRailItem: {
+    width: 62,
+    alignItems: 'center',
+    gap: 6,
+  },
+  catCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catCircleEmoji: {
+    fontSize: 22,
+  },
+  catCircleMore: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catRailName: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 11,
+    color: PlutoTheme.colors.textSecondary,
+    textAlign: 'center',
   },
   budgetRow: {
     paddingVertical: 10,
@@ -453,5 +728,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#080808',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

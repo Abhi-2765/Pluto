@@ -17,8 +17,10 @@ import {
   FileText,
   Key,
   Lock,
+  LogOut,
   Percent,
   Save,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react-native';
@@ -26,8 +28,10 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Divider } from '@/components/ui/Divider';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { useUser } from '@/hooks/useUser';
 import { PlutoTheme } from '@/theme/tokens';
 
 interface MenuRowItem {
@@ -93,8 +97,10 @@ const CHANGE_PIN_ITEM: MenuRowItem = {
 };
 
 export function ProfileScreen() {
+  const { user, signOut, wipeLocalData } = useUser();
   const [appLockEnabled, setAppLockEnabled] = useState(true);
   const [activeItem, setActiveItem] = useState<MenuRowItem | null>(null);
+  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
 
   const handleRowPress = (item: MenuRowItem) => {
     void Haptics.selectionAsync();
@@ -170,14 +176,18 @@ export function ProfileScreen() {
           <GlassCard contentStyle={styles.profileCard}>
             <View style={styles.profileTop}>
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>A</Text>
+                <Text style={styles.avatarText}>
+                  {(user?.name ?? 'P').slice(0, 1).toUpperCase()}
+                </Text>
               </View>
               <View style={styles.profileMeta}>
                 <Text style={styles.profileName} numberOfLines={1}>
-                  Abhiram
+                  {user?.name ?? 'Local User'}
                 </Text>
                 <Text style={styles.profileSubtitle} numberOfLines={1}>
-                  Local profile · stored on this device
+                  {user
+                    ? `@${user.username} · ID ${user.public_id}`
+                    : 'Local profile · stored on this device'}
                 </Text>
               </View>
             </View>
@@ -253,8 +263,68 @@ export function ProfileScreen() {
               />
             </Pressable>
             <Divider />
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                void signOut();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+              style={({ pressed }) => [
+                styles.row,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <View style={styles.rowLeft}>
+                <LogOut
+                  size={20}
+                  color={PlutoTheme.colors.red}
+                  strokeWidth={1.75}
+                />
+                <Text
+                  style={[styles.rowLabel, { color: PlutoTheme.colors.red }]}
+                  numberOfLines={1}
+                >
+                  Sign out / Switch profile
+                </Text>
+              </View>
+            </Pressable>
+            <Divider />
           </View>
         </View>
+
+        {__DEV__ ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>DEVELOPER</Text>
+            <Pressable
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setWipeConfirmOpen(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Wipe all local data"
+              style={({ pressed }) => [
+                styles.row,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <View style={styles.rowLeft}>
+                <Trash2
+                  size={20}
+                  color={PlutoTheme.colors.red}
+                  strokeWidth={1.75}
+                />
+                <Text
+                  style={[styles.rowLabel, { color: PlutoTheme.colors.red }]}
+                  numberOfLines={1}
+                >
+                  Wipe all local data (DEV)
+                </Text>
+              </View>
+            </Pressable>
+            <Divider />
+          </View>
+        ) : null}
 
         <View style={styles.footer}>
           <Text style={styles.versionText}>Pluto v1.0</Text>
@@ -322,6 +392,22 @@ export function ProfileScreen() {
           ) : null}
         </View>
       </Modal>
+
+      {__DEV__ ? (
+        <ConfirmModal
+          visible={wipeConfirmOpen}
+          title="Wipe all local data?"
+          message="This deletes all local users, accounts, transactions, investments, splits, and plans from SQLite."
+          confirmLabel="Wipe DB"
+          cancelLabel="Cancel"
+          destructive
+          onConfirm={() => {
+            setWipeConfirmOpen(false);
+            void wipeLocalData();
+          }}
+          onCancel={() => setWipeConfirmOpen(false)}
+        />
+      ) : null}
     </ScreenContainer>
   );
 }

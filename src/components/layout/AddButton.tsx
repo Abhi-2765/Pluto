@@ -4,21 +4,13 @@ import { Image } from 'expo-image';
 import { usePathname } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
-  ArrowDownLeft,
-  ArrowLeftRight,
-  ArrowUpRight,
   CalendarPlus,
-  CheckCircle2,
   CreditCard,
-  HandCoins,
   Landmark,
-  PieChart,
   Plus,
   Target,
   TrendingUp,
-  User,
   UserPlus,
-  Users,
 } from 'lucide-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -36,6 +28,7 @@ import {
   getRadialNodePositions,
   type RadialOption,
 } from '@/components/layout/RadialActionMenu';
+import { SYSTEM_TX_META } from '@/data/mockCategories';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
@@ -45,25 +38,48 @@ export const ADD_BUTTON_RING = 4;
 
 // 5-node Home Arc (symmetric around Expense dead-center at -90°)
 const HOME_RADIAL_OPTIONS: RadialOption[] = [
-  { id: '/bank-accounts', label: 'Accounts', color: '#14B8A6', Icon: Landmark },
-  { id: '/credit-cards', label: 'Cards', color: PlutoTheme.colors.amber, Icon: CreditCard },
-  { id: 'Expense', label: 'Expense', color: PlutoTheme.colors.red, Icon: ArrowDownLeft },
-  { id: '/lending', label: 'Splits', color: '#A5B4FC', Icon: Users },
-  { id: '/profile', label: 'Profile', color: PlutoTheme.colors.gold, Icon: User },
+  { id: '/bank-accounts', label: 'Accounts', color: '#14B8A6', emoji: '🏦' },
+  { id: '/credit-cards', label: 'Cards', color: PlutoTheme.colors.amber, emoji: '💳' },
+  {
+    id: 'Expense',
+    label: 'Expense',
+    color: PlutoTheme.colors.red,
+    emoji: SYSTEM_TX_META.expense.emoji,
+  },
+  {
+    id: '/lending',
+    label: 'Splits',
+    color: '#A5B4FC',
+    emoji: SYSTEM_TX_META.split.emoji,
+  },
+  { id: '/profile', label: 'Profile', color: PlutoTheme.colors.gold, emoji: '👤' },
 ];
 
-// 5-node Transaction Arc (left to right: Borrowed, Lent, Expense, Income, Transfer)
+// 3-node Transaction Arc (left to right: Transfer, Expense, Income)
 const TX_RADIAL_OPTIONS: RadialOption[] = [
-  { id: 'Borrowed', label: 'Borrowed', color: '#A5B4FC', Icon: UserPlus },
-  { id: 'Lent', label: 'Lent', color: PlutoTheme.colors.amber, Icon: HandCoins },
-  { id: 'Expense', label: 'Expense', color: PlutoTheme.colors.red, Icon: ArrowDownLeft },
-  { id: 'Income', label: 'Income', color: PlutoTheme.colors.green, Icon: ArrowUpRight },
-  { id: 'Transfer', label: 'Transfer', color: PlutoTheme.colors.blue, Icon: ArrowLeftRight },
+  {
+    id: 'Transfer',
+    label: 'Transfer',
+    color: PlutoTheme.colors.blue,
+    emoji: SYSTEM_TX_META.transfer.emoji,
+  },
+  {
+    id: 'Expense',
+    label: 'Expense',
+    color: PlutoTheme.colors.red,
+    emoji: SYSTEM_TX_META.expense.emoji,
+  },
+  {
+    id: 'Income',
+    label: 'Income',
+    color: PlutoTheme.colors.green,
+    emoji: SYSTEM_TX_META.income.emoji,
+  },
 ];
 
 const PLAN_RADIAL_OPTIONS: RadialOption[] = [
-  { id: 'budget', label: 'Budget', color: PlutoTheme.colors.green, Icon: PieChart },
-  { id: 'goal', label: 'Goal', color: PlutoTheme.colors.gold, Icon: Target },
+  { id: 'budget', label: 'Budget', color: PlutoTheme.colors.green, emoji: '📊' },
+  { id: 'goal', label: 'Goal', color: PlutoTheme.colors.gold, emoji: '🎯' },
 ];
 
 const LOANS_RADIAL_OPTIONS: RadialOption[] = [
@@ -71,13 +87,13 @@ const LOANS_RADIAL_OPTIONS: RadialOption[] = [
     id: 'pay-installment',
     label: 'Pay EMI',
     color: PlutoTheme.colors.green,
-    Icon: CheckCircle2,
+    emoji: SYSTEM_TX_META.emi.emoji,
   },
   {
     id: 'add-loan',
     label: 'New Loan',
     color: PlutoTheme.colors.red,
-    Icon: CalendarPlus,
+    emoji: '🏦',
   },
 ];
 
@@ -86,13 +102,13 @@ const LENDING_RADIAL_OPTIONS: RadialOption[] = [
     id: 'group-split',
     label: 'Group split',
     color: '#A5B4FC',
-    Icon: Users,
+    emoji: '👥',
   },
   {
     id: 'individual-split',
     label: 'Individual split',
     color: '#6366F1',
-    Icon: UserPlus,
+    emoji: SYSTEM_TX_META.split.emoji,
   },
 ];
 
@@ -187,11 +203,10 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
 };
 
 interface AddButtonProps {
-  onPress?: (actionId: string) => void;
   floating?: boolean;
 }
 
-export function AddButton({ onPress, floating = false }: AddButtonProps) {
+export function AddButton({ floating = false }: AddButtonProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const {
@@ -225,10 +240,10 @@ export function AddButton({ onPress, floating = false }: AddButtonProps) {
 
   // Pre-warm radial options on route mount (0 mount delay on touch-down)
   useEffect(() => {
-    if (radialOptions && !onPress) {
+    if (radialOptions) {
       prepareRadial(id, radialOptions);
     }
-  }, [id, radialOptions, onPress, prepareRadial]);
+  }, [id, radialOptions, prepareRadial]);
 
   if (pathname === '/profile') {
     return null;
@@ -236,11 +251,7 @@ export function AddButton({ onPress, floating = false }: AddButtonProps) {
 
   const handleNonRadialPress = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (onPress) {
-      onPress(id);
-    } else {
-      triggerAction(id);
-    }
+    triggerAction(id);
   };
 
   const panGesture = Gesture.Pan()

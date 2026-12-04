@@ -1,31 +1,43 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { CreditCard } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { CreditCardGlass } from '@/components/cards/CreditCardGlass';
-import {
-  type CreditCardInput,
-  CreditCardModal,
-} from '@/components/cards/CreditCardModal';
+import { CreditCardModal } from '@/components/cards/CreditCardModal';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
 import { AmountText } from '@/components/ui/AmountText';
 import { Divider } from '@/components/ui/Divider';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  getLimitLeftColor,
-  MOCK_CREDIT_CARDS,
-} from '@/data/mockCreditCards';
+  formatRuledDigits,
+  HeroAmountInput,
+  parseRuledAmount,
+  RuledDropdownRow,
+  RuledErrorText,
+  RuledSheet,
+  SheetSaveButton,
+} from '@/components/ui/RuledForm';
+import { getLimitLeftColor } from '@/data/mockCreditCards';
+import { useAccounts } from '@/hooks/useAccounts';
+import { useCreditCards } from '@/hooks/useCreditCards';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
-import { PlutoTheme } from '@/theme/tokens';
+import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { CreditCardItem } from '@/types/finance';
 
 export function CreditCardsScreen() {
-  const [cards, setCards] = useState<CreditCardItem[]>(MOCK_CREDIT_CARDS);
+  const { cards, createCard, updateCard, deleteCard, payCardBill } =
+    useCreditCards();
+  const { accounts } = useAccounts();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<CreditCardItem | null>(null);
+  const [paySheetOpen, setPaySheetOpen] = useState(false);
+  const [payCardId, setPayCardId] = useState('');
+  const [payAccountName, setPayAccountName] = useState('');
+  const [payAmountText, setPayAmountText] = useState('');
+  const [payError, setPayError] = useState('');
 
   const { registerHandler } = useQuickAdd();
 
@@ -40,6 +52,23 @@ export function CreditCardsScreen() {
     setModalOpen(true);
   }, []);
 
+  const openPaySheet = useCallback(() => {
+    const defaultCard =
+      cards.find((c) => c.outstanding > 0) ?? cards[0] ?? null;
+    if (!defaultCard) return;
+    const defaultAcc = accounts.find((a) => a.isPrimary) ?? accounts[0];
+    setPayCardId(defaultCard.id);
+    setPayAccountName(defaultAcc?.name ?? '');
+    setPayAmountText(
+      defaultCard.outstanding > 0
+        ? formatRuledDigits(String(defaultCard.outstanding))
+        : ''
+    );
+    setPayError('');
+    void Haptics.selectionAsync();
+    setPaySheetOpen(true);
+  }, [cards, accounts]);
+
   useEffect(() => {
     return registerHandler('credit-card', openCreateModal);
   }, [registerHandler, openCreateModal]);
@@ -49,7 +78,8 @@ export function CreditCardsScreen() {
       const outstanding = cards.reduce((sum, c) => sum + c.outstanding, 0);
       const limit = cards.reduce((sum, c) => sum + c.limit, 0);
       const left = Math.max(0, limit - outstanding);
-      const leftPct = limit > 0 ? Math.max(0, Math.min(100, (left / limit) * 100)) : 100;
+      const leftPct =
+        limit > 0 ? Math.max(0, Math.min(100, (left / limit) * 100)) : 100;
       return {
         totalOutstanding: outstanding,
         totalLimit: limit,
@@ -58,25 +88,25 @@ export function CreditCardsScreen() {
       };
     }, [cards]);
 
-  const handleCreate = (input: CreditCardInput) => {
-    setCards((prev) => [
-      {
-        id: `cc-${Date.now()}`,
-        last4: 'XXXX',
-        ...input,
-      },
-      ...prev,
-    ]);
-  };
+  const selectedPayCard = useMemo(
+    () => cards.find((c) => c.id === payCardId) ?? cards[0],
+    [cards, payCardId]
+  );
 
-  const handleUpdate = (id: string, input: CreditCardInput) => {
-    setCards((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...input } : item))
-    );
-  };
-
-  const handleDelete = (id: string) => {
-    setCards((prev) => prev.filter((item) => item.id !== id));
+  const handlePaySubmit = () => {
+    const parsedAmount = parseRuledAmount(payAmountText);
+    if (!selectedPayCard || parsedAmount <= 0) {
+      setPayError('Enter a valid payment amount');
+      return;
+    }
+    const matchedAcc = accounts.find((a) => a.name === payAccountName);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    payCardBill({
+      cardId: selectedPayCard.id,
+      amount: parsedAmount,
+      accountId: matchedAcc?.id,
+    });
+    setPaySheetOpen(false);
   };
 
   return (
@@ -126,9 +156,24 @@ export function CreditCardsScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionLabel}>YOUR CARDS</Text>
-            {cards.length > 0 ? (
-              <Text style={styles.sectionHint}>TAP TO EDIT</Text>
-            ) : null}
+            <View style={styles.sectionActions}>
+              {totalOutstanding > 0 && cards.length > 0 ? (
+                <Pressable
+                  onPress={openPaySheet}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pay card bill"
+                  style={({ pressed }) => [
+                    styles.payPill,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.payPillText}>Pay bill</Text>
+                </Pressable>
+              ) : null}
+              {cards.length > 0 ? (
+                <Text style={styles.sectionHint}>TAP TO EDIT</Text>
+              ) : null}
+            </View>
           </View>
 
           {cards.length === 0 ? (
@@ -161,10 +206,63 @@ export function CreditCardsScreen() {
         visible={modalOpen}
         card={editingCard}
         onClose={() => setModalOpen(false)}
-        onCreate={handleCreate}
-        onUpdate={handleUpdate}
-        onDelete={handleDelete}
+        onCreate={createCard}
+        onUpdate={updateCard}
+        onDelete={deleteCard}
       />
+
+      <RuledSheet
+        visible={paySheetOpen}
+        title="Pay card bill"
+        onClose={() => setPaySheetOpen(false)}
+      >
+        <HeroAmountInput
+          value={payAmountText}
+          onChangeText={(text) => {
+            setPayAmountText(text);
+            if (payError) setPayError('');
+          }}
+          hint={
+            selectedPayCard
+              ? `Outstanding: ${formatINR(selectedPayCard.outstanding)}`
+              : undefined
+          }
+        />
+
+        {cards.length > 0 ? (
+          <RuledDropdownRow
+            label="Card"
+            menuTitle="SELECT CARD"
+            options={cards.map((c) => c.name)}
+            value={selectedPayCard?.name ?? ''}
+            onChange={(name) => {
+              const found = cards.find((c) => c.name === name);
+              if (found) {
+                setPayCardId(found.id);
+                setPayAmountText(
+                  found.outstanding > 0
+                    ? formatRuledDigits(String(found.outstanding))
+                    : ''
+                );
+              }
+            }}
+          />
+        ) : null}
+
+        {accounts.length > 0 ? (
+          <RuledDropdownRow
+            label="Pay from"
+            menuTitle="SELECT ACCOUNT"
+            options={accounts.map((a) => a.name)}
+            value={payAccountName}
+            onChange={setPayAccountName}
+          />
+        ) : null}
+
+        <RuledErrorText message={payError} />
+
+        <SheetSaveButton label="Pay bill" onPress={handlePaySubmit} />
+      </RuledSheet>
     </ScreenContainer>
   );
 }
@@ -245,6 +343,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  sectionActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  payPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: PlutoTheme.radii.full,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.glassBorder,
+    backgroundColor: PlutoTheme.colors.surfaceRaised,
+  },
+  payPillText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 12,
+    color: PlutoTheme.colors.green,
+  },
+  pressed: {
+    opacity: 0.72,
   },
   sectionLabel: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,

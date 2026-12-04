@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
+import { CategoryBadge } from '@/components/ui/CategoryIcon';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import {
   HeroAmountInput,
@@ -14,10 +14,10 @@ import {
   SheetDeleteButton,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { CATEGORY_META_MAP, INVESTMENT_CATEGORIES } from '@/data/mockInvest';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
+import { INVESTMENT_CATEGORIES } from '@/data/mockInvest';
 import { useAccounts } from '@/hooks/useAccounts';
 import type { HoldingCreateInput } from '@/hooks/useInvestments';
-import { PlutoTheme } from '@/theme/tokens';
 import type { InvestmentCategory, InvestmentItem } from '@/types/finance';
 
 const NAME_MAX = 28;
@@ -97,8 +97,7 @@ export function InvestModal({
     [accounts]
   );
 
-  const catMeta = CATEGORY_META_MAP[category];
-  const CatIcon = catMeta.Icon;
+  const catMeta = INVESTMENT_CATEGORY_EMOJI[category];
 
   const handleSave = () => {
     const trimmedName = name.trim().slice(0, NAME_MAX);
@@ -174,9 +173,12 @@ export function InvestModal({
           if (error) setError('');
         }}
         leftSlot={
-          <View style={styles.catSquare}>
-            <CatIcon size={24} color={catMeta.color} strokeWidth={1.75} />
-          </View>
+          <CategoryBadge
+            emoji={catMeta.emoji}
+            color={catMeta.color}
+            size={56}
+            emojiSize={26}
+          />
         }
       />
 
@@ -270,16 +272,3 @@ export function InvestModal({
     </RuledSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  catSquare: {
-    width: 60,
-    height: 60,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.glassBorder,
-    backgroundColor: PlutoTheme.colors.canvas,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});

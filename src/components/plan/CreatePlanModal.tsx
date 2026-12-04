@@ -1,39 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { X } from 'lucide-react-native';
 
-import {
-  DatePickerField,
-  formatCalendarDate,
-} from '@/components/ui/DatePickerField';
+import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { Divider } from '@/components/ui/Divider';
-import { FilterDropdown } from '@/components/ui/FilterDropdown';
+import {
+  formatRuledDigits,
+  parseRuledAmount,
+  RuledDateRow,
+  RuledDropdownRow,
+  RuledErrorText,
+  RuledInputRow,
+  RuledSheet,
+  SheetSaveButton,
+} from '@/components/ui/RuledForm';
 import {
   type PickerOption,
   SearchablePickerField,
 } from '@/components/ui/SearchablePickerField';
 import { useAccounts } from '@/hooks/useAccounts';
-import { PlutoTheme } from '@/theme/tokens';
-import type { BudgetItem, BudgetRecurrence, GoalItem } from '@/types/finance';
-
-const INVESTMENT_SOURCES: PickerOption[] = [
-  { id: 'inv-1', label: 'Parag Parikh Flexi Cap', group: 'INVESTMENT' },
-  { id: 'inv-2', label: 'Nifty 50 Index · SIP', group: 'INVESTMENT' },
-  { id: 'inv-3', label: 'ICICI RD · Auto-sweep', group: 'INVESTMENT' },
-  { id: 'inv-4', label: 'PPF · Debt', group: 'INVESTMENT' },
-  { id: 'inv-5', label: 'Sovereign Gold Bond', group: 'INVESTMENT' },
-];
+import { useInvestments } from '@/hooks/useInvestments';
+import type { NewBudgetInput, NewGoalInput } from '@/hooks/usePlan';
+import type { BudgetRecurrence } from '@/types/finance';
 
 const RECURRENCES: BudgetRecurrence[] = [
   'One-time',
@@ -47,8 +35,8 @@ interface CreatePlanModalProps {
   visible: boolean;
   mode: 'budget' | 'goal';
   onClose: () => void;
-  onCreateBudget: (budget: BudgetItem) => void;
-  onCreateGoal: (goal: GoalItem) => void;
+  onCreateBudget: (budget: NewBudgetInput) => void;
+  onCreateGoal: (goal: NewGoalInput) => void;
 }
 
 export function CreatePlanModal({
@@ -59,6 +47,7 @@ export function CreatePlanModal({
   onCreateGoal,
 }: CreatePlanModalProps) {
   const { accounts } = useAccounts();
+  const { investments } = useInvestments();
   const savingSources = useMemo<PickerOption[]>(
     () => [
       ...accounts.map((acc) => ({
@@ -66,9 +55,13 @@ export function CreatePlanModal({
         label: `${acc.name} · ${acc.kind}`,
         group: 'ACCOUNT',
       })),
-      ...INVESTMENT_SOURCES,
+      ...investments.map((inv) => ({
+        id: `inv-${inv.id}`,
+        label: `${inv.name} · ${inv.category}`,
+        group: 'INVESTMENT',
+      })),
     ],
-    [accounts]
+    [accounts, investments]
   );
 
   const [type, setType] = useState<'budget' | 'goal'>(mode);
@@ -109,14 +102,14 @@ export function CreatePlanModal({
 
   const handleSave = () => {
     const trimmedName = name.trim();
-    const numericAmount = Number(amount.replace(/[^0-9]/g, ''));
+    const numericAmount = parseRuledAmount(amount);
     if (!trimmedName || !numericAmount) {
       setError('Enter a valid name and amount');
       return;
     }
 
     if (type === 'goal') {
-      const savedNum = Number(savedSoFar.replace(/[^0-9]/g, '')) || 0;
+      const savedNum = parseRuledAmount(savedSoFar);
       if (numericAmount <= savedNum) {
         setError('Target must be greater than saved amount');
         return;
@@ -124,7 +117,6 @@ export function CreatePlanModal({
 
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onCreateGoal({
-        id: `g-${Date.now()}`,
         name: trimmedName,
         saved: savedNum,
         target: numericAmount,
@@ -138,7 +130,6 @@ export function CreatePlanModal({
       const startStr = startDate ? formatCalendarDate(startDate) : undefined;
       const endStr = endDate ? formatCalendarDate(endDate) : 'Indefinite';
       onCreateBudget({
-        id: `b-${Date.now()}`,
         name: trimmedName,
         recurrence,
         periodLabel: startStr
@@ -158,237 +149,93 @@ export function CreatePlanModal({
   };
 
   return (
-    <Modal
+    <RuledSheet
       visible={visible}
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
+      title={type === 'budget' ? 'New Budget' : 'New Goal'}
+      onClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.overlay}
-      >
-        <Pressable style={styles.scrim} onPress={onClose} />
+      <RuledInputRow
+        label="Name"
+        value={name}
+        onChangeText={setName}
+        placeholder={type === 'budget' ? 'Groceries' : 'Emergency Fund'}
+      />
 
-        <View style={styles.sheet}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>
-              {type === 'budget' ? 'New Budget' : 'New Goal'}
-            </Text>
+      <RuledInputRow
+        label={type === 'budget' ? 'Limit (₹)' : 'Target (₹)'}
+        value={amount}
+        onChangeText={(text) => setAmount(formatRuledDigits(text))}
+        placeholder="15,000"
+        keyboardType="numeric"
+        tabular
+      />
 
-            <Pressable
-              onPress={onClose}
-              accessibilityLabel="Close"
-              style={styles.closeBtn}
-            >
-              <X
-                size={20}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-            </Pressable>
+      {type === 'budget' ? (
+        <>
+          <RuledDropdownRow
+            label="Recurrence"
+            menuTitle="SELECT RECURRENCE"
+            options={RECURRENCES}
+            value={recurrence}
+            onChange={(val) => setRecurrence(val as BudgetRecurrence)}
+          />
+
+          <RuledDateRow
+            label="Start date"
+            value={startDate}
+            onChange={setStartDate}
+          />
+
+          <RuledDateRow
+            label="End date"
+            value={endDate}
+            onChange={setEndDate}
+            placeholder="Indefinite"
+            allowClear
+          />
+        </>
+      ) : (
+        <>
+          <RuledInputRow
+            label="Saved so far (₹)"
+            value={savedSoFar}
+            onChangeText={(text) => setSavedSoFar(formatRuledDigits(text))}
+            placeholder="50,000"
+            keyboardType="numeric"
+            tabular
+          />
+
+          <RuledDateRow
+            label="Target date"
+            value={targetDate}
+            onChange={setTargetDate}
+          />
+
+          <View style={styles.pickerWrap}>
+            <SearchablePickerField
+              label="SAVING WHERE"
+              value={whereSaving}
+              options={savingSources}
+              onChange={setWhereSaving}
+            />
           </View>
           <Divider />
+        </>
+      )}
 
-          <ScrollView
-            contentContainerStyle={styles.body}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.row2}>
-              <View style={styles.flexField}>
-                <Text style={styles.fieldLabel}>NAME</Text>
-                <TextInput
-                  value={name}
-                  onChangeText={setName}
-                  placeholder={
-                    type === 'budget' ? 'Groceries' : 'Emergency Fund'
-                  }
-                  placeholderTextColor={PlutoTheme.colors.textSecondary}
-                  style={styles.input}
-                />
-              </View>
+      <RuledErrorText message={error} />
 
-              <View style={styles.flexField}>
-                <Text style={styles.fieldLabel}>
-                  {type === 'budget' ? 'LIMIT (₹)' : 'TARGET (₹)'}
-                </Text>
-                <TextInput
-                  value={amount}
-                  onChangeText={setAmount}
-                  keyboardType="numeric"
-                  placeholder="15000"
-                  placeholderTextColor={PlutoTheme.colors.textSecondary}
-                  style={styles.input}
-                />
-              </View>
-            </View>
-
-            {type === 'budget' ? (
-              <>
-                <FilterDropdown
-                  label="RECURRENCE"
-                  menuTitle="SELECT RECURRENCE"
-                  options={RECURRENCES}
-                  value={recurrence}
-                  onChange={setRecurrence}
-                  layout="stacked"
-                  inlineMenu
-                />
-
-                <View style={styles.row2}>
-                  <DatePickerField
-                    label="START DATE"
-                    value={startDate}
-                    onChange={setStartDate}
-                  />
-                  <DatePickerField
-                    label="END DATE"
-                    value={endDate}
-                    onChange={setEndDate}
-                    allowIndefinite
-                  />
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.row2}>
-                  <View style={styles.flexField}>
-                    <Text style={styles.fieldLabel}>SAVED SO FAR (₹)</Text>
-                    <TextInput
-                      value={savedSoFar}
-                      onChangeText={setSavedSoFar}
-                      keyboardType="numeric"
-                      placeholder="50000"
-                      placeholderTextColor={PlutoTheme.colors.textSecondary}
-                      style={styles.input}
-                    />
-                  </View>
-
-                  <DatePickerField
-                    label="TARGET DATE"
-                    value={targetDate}
-                    onChange={setTargetDate}
-                  />
-                </View>
-
-                <SearchablePickerField
-                  label="SAVING WHERE"
-                  value={whereSaving}
-                  options={savingSources}
-                  onChange={setWhereSaving}
-                />
-              </>
-            )}
-
-            {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-            <Pressable
-              onPress={handleSave}
-              style={({ pressed }) => [
-                styles.saveBtn,
-                pressed && styles.savePressed,
-              ]}
-            >
-              <Text style={styles.saveText}>
-                Create {type === 'budget' ? 'Budget' : 'Goal'}
-              </Text>
-            </Pressable>
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      <SheetSaveButton
+        label={`Create ${type === 'budget' ? 'Budget' : 'Goal'}`}
+        onPress={handleSave}
+      />
+    </RuledSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  scrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-  },
-  sheet: {
-    backgroundColor: PlutoTheme.colors.surfaceRaised,
-    borderTopLeftRadius: PlutoTheme.radii.nav,
-    borderTopRightRadius: PlutoTheme.radii.nav,
-    borderTopWidth: 1,
-    borderColor: PlutoTheme.colors.glassBorder,
-    minHeight: '54%',
-    maxHeight: '90%',
-  },
-  header: {
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 16,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  closeBtn: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -4,
-  },
-  body: {
-    padding: PlutoTheme.spacing.screenPadding,
-    gap: 16,
-    paddingBottom: 36,
-  },
-  row2: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  flexField: {
-    flex: 1,
-    gap: 6,
-  },
-  fieldLabel: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
-    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  input: {
-    height: 48,
-    backgroundColor: PlutoTheme.colors.canvas,
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.hairline,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  errorText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 12,
-    color: PlutoTheme.colors.red,
-  },
-  saveBtn: {
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: PlutoTheme.colors.green,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-  },
-  savePressed: {
-    opacity: 0.85,
-  },
-  saveText: {
-    fontFamily: PlutoTheme.typography.fontFamily.bold,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textOnGreen,
+  pickerWrap: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
 });

@@ -11,41 +11,17 @@ import {
 
 import { Divider } from '@/components/ui/Divider';
 import { PlutoTheme } from '@/theme/tokens';
-
-const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const MONTH_FULL = [
-  'JANUARY',
-  'FEBRUARY',
-  'MARCH',
-  'APRIL',
-  'MAY',
-  'JUNE',
-  'JULY',
-  'AUGUST',
-  'SEPTEMBER',
-  'OCTOBER',
-  'NOVEMBER',
-  'DECEMBER',
-];
-const MONTH_SHORT = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
+import {
+  buildMonthGrid,
+  getTodayDate,
+  MONTH_FULL,
+  MONTH_SHORT,
+  pad2,
+  WEEKDAYS,
+} from '@/utils/ledger';
 
 export function formatCalendarDate(date: Date): string {
-  const day = date.getDate();
-  const dd = day < 10 ? `0${day}` : String(day);
-  return `${dd} ${MONTH_SHORT[date.getMonth()]} ${date.getFullYear()}`;
+  return `${pad2(date.getDate())} ${MONTH_SHORT[date.getMonth()]} ${date.getFullYear()}`;
 }
 
 interface DatePickerFieldProps {
@@ -67,36 +43,16 @@ export function DatePickerField({
   allowClear = false,
   layout = 'stacked',
 }: DatePickerFieldProps) {
-  const initial = value ?? new Date(2026, 11, 1);
+  const initial = value ?? getTodayDate();
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(initial.getFullYear());
   const [month, setMonth] = useState(initial.getMonth());
 
-  const cells = useMemo(() => {
-    const firstDay = new Date(year, month, 1).getDay();
-    const leadingBlanks = (firstDay + 6) % 7;
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const totalCells = leadingBlanks + daysInMonth;
-    const trailingBlanks = (7 - (totalCells % 7)) % 7;
-
-    const list: (number | null)[] = [];
-    for (let i = 0; i < leadingBlanks; i++) list.push(null);
-    for (let d = 1; d <= daysInMonth; d++) list.push(d);
-    for (let i = 0; i < trailingBlanks; i++) list.push(null);
-    return list;
-  }, [year, month]);
-
-  const rows = useMemo(() => {
-    const chunked: (number | null)[][] = [];
-    for (let i = 0; i < cells.length; i += 7) {
-      chunked.push(cells.slice(i, i + 7));
-    }
-    return chunked;
-  }, [cells]);
+  const { rows } = useMemo(() => buildMonthGrid(year, month), [year, month]);
 
   const openPicker = () => {
     void Haptics.selectionAsync();
-    const base = value ?? new Date(2026, 11, 1);
+    const base = value ?? getTodayDate();
     setYear(base.getFullYear());
     setMonth(base.getMonth());
     setOpen(true);
@@ -184,7 +140,7 @@ export function DatePickerField({
                   />
                 </Pressable>
                 <Text style={styles.monthTitle}>
-                  {MONTH_FULL[month]} {year}
+                  {MONTH_FULL[month].toUpperCase()} {year}
                 </Text>
                 <Pressable
                   onPress={() => changeMonth(1)}

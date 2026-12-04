@@ -6,18 +6,18 @@ import { TopBar } from '@/components/layout/TopBar';
 import { BudgetChip } from '@/components/plan/BudgetChip';
 import { CreatePlanModal } from '@/components/plan/CreatePlanModal';
 import { GoalChip } from '@/components/plan/GoalChip';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
-import { MOCK_BUDGETS, MOCK_GOALS } from '@/data/mockPlan';
+import { usePlan } from '@/hooks/usePlan';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
-import type { BudgetItem, GoalItem, PlanFilterOption } from '@/types/finance';
+import type { PlanFilterOption } from '@/types/finance';
 
 const PLAN_FILTERS: readonly PlanFilterOption[] = ['Budgets', 'Goals'];
 
 export function PlanScreen() {
   const [filter, setFilter] = useState<PlanFilterOption>('Budgets');
-  const [budgets, setBudgets] = useState<BudgetItem[]>(MOCK_BUDGETS);
-  const [goals, setGoals] = useState<GoalItem[]>(MOCK_GOALS);
+  const { budgets, goals, createBudget, createGoal } = usePlan();
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'budget' | 'goal'>('budget');
 
@@ -49,11 +49,29 @@ export function PlanScreen() {
         />
 
         <View style={styles.list}>
-          {filter === 'Budgets'
-            ? budgets.map((budget) => (
+          {filter === 'Budgets' ? (
+            budgets.length === 0 ? (
+              <EmptyState
+                emoji="📊"
+                color={PlutoTheme.colors.green}
+                title="No budgets yet"
+                subtitle="Set a monthly or category spending limit to track your pace."
+              />
+            ) : (
+              budgets.map((budget) => (
                 <BudgetChip key={budget.id} budget={budget} />
               ))
-            : goals.map((goal) => <GoalChip key={goal.id} goal={goal} />)}
+            )
+          ) : goals.length === 0 ? (
+            <EmptyState
+              emoji="🎯"
+              color={PlutoTheme.colors.gold}
+              title="No goals yet"
+              subtitle="Create a savings goal and link it to an account or investment."
+            />
+          ) : (
+            goals.map((goal) => <GoalChip key={goal.id} goal={goal} />)
+          )}
         </View>
       </ScrollView>
 
@@ -61,8 +79,8 @@ export function PlanScreen() {
         visible={modalOpen}
         mode={modalMode}
         onClose={() => setModalOpen(false)}
-        onCreateBudget={(budget) => setBudgets((prev) => [budget, ...prev])}
-        onCreateGoal={(goal) => setGoals((prev) => [goal, ...prev])}
+        onCreateBudget={createBudget}
+        onCreateGoal={createGoal}
       />
     </ScreenContainer>
   );

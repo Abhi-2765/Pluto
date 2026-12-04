@@ -1,0 +1,229 @@
+import { getDb, withUniquePublicId } from '@/db/client';
+import type {
+  ActivityTransaction,
+  TransactionKind,
+  TransactionTone,
+} from '@/types/finance';
+
+export interface TxMetadata {
+  meta?: string;
+  emoji?: string;
+  categoryName?: string;
+  categoryColor?: string;
+  badge?: string;
+  tone?: TransactionTone;
+  showSign?: boolean;
+  sourceRef?: string;
+}
+
+interface DbTxRow {
+  id: number;
+  public_id: string;
+  user_id: number;
+  kind: TransactionKind;
+  direction: 'outflow' | 'inflow' | 'transfer';
+  amount: number;
+  personal_share: number | null;
+  category_id: number | null;
+  title: string;
+  note: string | null;
+  account_id: number | null;
+  to_account_id: number | null;
+  credit_card_id: number | null;
+  budget_id: number | null;
+  source_type: string;
+  source_id: number | null;
+  tx_date: string;
+  metadata_json: string | null;
+  cat_name: string | null;
+  cat_emoji: string | null;
+  cat_color: string | null;
+}
+
+function parseMeta(raw: string | null): TxMetadata {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as TxMetadata;
+  } catch {
+    return {};
+  }
+}
+
+function mapRowToActivityTx(row: DbTxRow): ActivityTransaction {
+  const m = parseMeta(row.metadata_json);
+  const signedAmount = row.direction === 'outflow' ? -row.amount : row.amount;
+  const defaultTone: TransactionTone =
+    row.kind === 'investment'
+      ? 'investment'
+      : row.kind === 'transfer'
+        ? 'transfer'
+        : row.direction === 'inflow'
+          ? 'income'
+          : 'expense';
+
+  return {
+    id: String(row.id),
+    title: row.title,
+    meta: m.meta ?? '',
+    amount: signedAmount,
+    tone: m.tone ?? defaultTone,
+    showSign: m.showSign ?? row.direction === 'inflow',
+    emoji: m.emoji ?? row.cat_emoji ?? undefined,
+    categoryId: row.category_id ? String(row.category_id) : undefined,
+    categoryName: m.categoryName ?? row.cat_name ?? undefined,
+    categoryColor: m.categoryColor ?? row.cat_color ?? undefined,
+    note: row.note ?? undefined,
+    personalShare: row.personal_share ?? undefined,
+    dateKey: row.tx_date,
+    sourceRef: m.sourceRef,
+    badge: m.badge,
+    kind: row.kind,
+    accountId: row.account_id ? String(row.account_id) : undefined,
+  };
+}
+
+export async function listTransactionsDb(
+  userId: number
+): Promise<ActivityTransaction[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<DbTxRow>(
+    `SELECT t.*, c.name AS cat_name, c.emoji AS cat_emoji, c.color AS cat_color
+     FROM transactions t
+     LEFT JOIN categories c ON c.id = t.category_id
+     WHERE t.user_id = ?
+     ORDER BY t.tx_date DESC, t.id DESC;`,
+    [userId]
+  );
+  return rows.map(mapRowToActivityTx);
+}
+
+function parseSource(sourceRef?: string): {
+  sourceType: string;
+  sourceId: number | null;
+} {
+  if (!sourceRef) return { sourceType: 'manual', sourceId: null };
+  const parts = sourceRef.split(':');
+  const lastNum = Number(parts[parts.length - 1]);
+  return {
+    sourceType: sourceRef,
+    sourceId: Number.isFinite(lastNum) && lastNum > 0 ? lastNum : null,
+  };
+}
+
+export async function upsertTransactionDb(
+  userId: number,
+  tx: ActivityTransaction,
+  extras?: {
+    toAccountId?: number;
+    creditCardId?: number;
+    budgetId?: number;
+  }
+): Promise<ActivityTransaction> {
+  const db = await getDb();
+  const now = Date.now();
+  const kind: TransactionKind = tx.kind ?? 'expense';
+  const direction: 'outflow' | 'inflow' | 'transfer' =
+    kind === 'transfer'
+      ? 'transfer'
+      : tx.amount < 0
+        ? 'outflow'
+        : 'inflow';
+  const absAmount = Math.max(1, Math.round(Math.abs(tx.amount)));
+  const numericCatId =
+    tx.categoryId && /^\d+$/.test(tx.categoryId)
+      ? Number(tx.categoryId)
+      : null;
+  const numericAccId =
+    tx.accountId && /^\d+$/.test(tx.accountId) ? Number(tx.accountId) : null;
+  const { sourceType, sourceId } = parseSource(tx.sourceRef);
+
+  const metaJson = JSON.stringify({
+    meta: tx.meta,
+    emoji: tx.emoji,
+    categoryName: tx.categoryName,
+    categoryColor: tx.categoryColor,
+    badge: tx.badge,
+    tone: tx.tone,
+    showSign: tx.showSign,
+    sourceRef: tx.sourceRef,
+  } satisfies TxMetadata);
+
+  const txDate = tx.dateKey ?? new Date().toISOString().slice(0, 10);
+
+  if (tx.sourceRef) {
+    const existing = await db.getFirstAsync<{ id: number }>(
+      'SELECT id FROM transactions WHERE user_id = ? AND source_type = ? LIMIT 1;',
+      [userId, sourceType]
+    );
+    if (existing) {
+      await db.runAsync(
+        `UPDATE transactions
+         SET kind = ?, direction = ?, amount = ?, personal_share = ?, category_id = ?,
+             title = ?, note = ?, account_id = ?, to_account_id = ?, credit_card_id = ?,
+             budget_id = ?, tx_date = ?, metadata_json = ?, updated_at = ?
+         WHERE id = ?;`,
+        [
+          kind,
+          direction,
+          absAmount,
+          tx.personalShare ?? null,
+          numericCatId,
+          tx.title,
+          tx.note ?? null,
+          numericAccId,
+          extras?.toAccountId ?? null,
+          extras?.creditCardId ?? null,
+          extras?.budgetId ?? null,
+          txDate,
+          metaJson,
+          now,
+          existing.id,
+        ]
+      );
+      return { ...tx, id: String(existing.id) };
+    }
+  }
+
+  return withUniquePublicId(async (publicId) => {
+    const res = await db.runAsync(
+      `INSERT INTO transactions (
+         public_id, user_id, kind, direction, amount, personal_share, category_id,
+         title, note, account_id, to_account_id, credit_card_id, budget_id,
+         source_type, source_id, tx_date, metadata_json, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      [
+        publicId,
+        userId,
+        kind,
+        direction,
+        absAmount,
+        tx.personalShare ?? null,
+        numericCatId,
+        tx.title,
+        tx.note ?? null,
+        numericAccId,
+        extras?.toAccountId ?? null,
+        extras?.creditCardId ?? null,
+        extras?.budgetId ?? null,
+        sourceType,
+        sourceId,
+        txDate,
+        metaJson,
+        now,
+        now,
+      ]
+    );
+    return { ...tx, id: String(res.lastInsertRowId) };
+  });
+}
+
+export async function removeTransactionBySourceDb(
+  userId: number,
+  sourceRef: string
+): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'DELETE FROM transactions WHERE user_id = ? AND source_type = ?;',
+    [userId, sourceRef]
+  );
+}

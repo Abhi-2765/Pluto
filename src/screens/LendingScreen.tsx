@@ -231,22 +231,9 @@ export function LendingScreen() {
               <Text style={styles.emptyText}>
                 No matching balances or splits yet.
               </Text>
-              <Pressable
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  setAddEntityOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.emptyCta,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.emptyCtaText}>
-                  {view === 'Friends'
-                    ? 'Add your first friend'
-                    : 'Add your first group'}
-                </Text>
-              </Pressable>
+              <Text style={styles.emptyHint}>
+                Tap or hold &amp; drag the + button below to add a split.
+              </Text>
             </View>
           ) : view === 'Friends' ? (
             <View>
@@ -601,18 +588,10 @@ const styles = StyleSheet.create({
     fontSize: PlutoTheme.typography.secondary.fontSize,
     color: PlutoTheme.colors.textSecondary,
   },
-  emptyCta: {
-    height: 44,
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    borderRadius: 12,
-    backgroundColor: PlutoTheme.colors.blue,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyCtaText: {
+  emptyHint: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textPrimary,
+    fontSize: 12,
+    color: PlutoTheme.colors.green,
   },
   menuBackdrop: {
     flex: 1,

@@ -12,8 +12,11 @@ import {
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
 import { AmountText } from '@/components/ui/AmountText';
+import { CategoryBadge } from '@/components/ui/CategoryIcon';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
 import { INVESTMENT_CATEGORIES } from '@/data/mockInvest';
 import { useInvestments } from '@/hooks/useInvestments';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
@@ -34,32 +37,36 @@ export function InvestScreen() {
     return registerHandler('invest', openCreateModal);
   }, [registerHandler, openCreateModal]);
 
-  const { totalInvested, activeSipCount, categoryStats } = useMemo(() => {
-    const total = investments.reduce((sum, item) => sum + item.invested, 0);
-    const activeCnt = investments.filter(
-      (item) => item.isSip && (item.sipStatus ?? 'Active') === 'Active'
-    ).length;
+  const { totalInvested, activeSipCount, nextSipLabel, categoryStats } =
+    useMemo(() => {
+      const total = investments.reduce((sum, item) => sum + item.invested, 0);
+      const activeSips = investments.filter(
+        (item) => item.isSip && (item.sipStatus ?? 'Active') === 'Active'
+      );
+      const activeCnt = activeSips.length;
+      const nextSip = activeSips.find((s) => s.nextSipLabel)?.nextSipLabel;
 
-    const stats = INVESTMENT_CATEGORIES.map((meta) => {
-      const items = investments.filter((i) => i.category === meta.category);
-      const amount = items.reduce((sum, i) => sum + i.invested, 0);
-      const pct = total > 0 ? Math.round((amount / total) * 100) : 0;
-      const ratio = total > 0 ? amount / total : 0;
+      const stats = INVESTMENT_CATEGORIES.map((meta) => {
+        const items = investments.filter((i) => i.category === meta.category);
+        const amount = items.reduce((sum, i) => sum + i.invested, 0);
+        const pct = total > 0 ? Math.round((amount / total) * 100) : 0;
+        const ratio = total > 0 ? amount / total : 0;
+        return {
+          ...meta,
+          count: items.length,
+          amount,
+          pct,
+          ratio,
+        };
+      });
+
       return {
-        ...meta,
-        count: items.length,
-        amount,
-        pct,
-        ratio,
+        totalInvested: total,
+        activeSipCount: activeCnt,
+        nextSipLabel: nextSip,
+        categoryStats: stats,
       };
-    });
-
-    return {
-      totalInvested: total,
-      activeSipCount: activeCnt,
-      categoryStats: stats,
-    };
-  }, [investments]);
+    }, [investments]);
 
   const activeCategories = useMemo(
     () => categoryStats.filter((c) => c.amount > 0),
@@ -109,7 +116,11 @@ export function InvestScreen() {
                 {activeSipCount} active {activeSipCount === 1 ? 'SIP' : 'SIPs'}
               </Text>
               <Text style={styles.footerAccent}>
-                {activeSipCount > 0 ? 'SIP due in 2 days' : 'No active SIPs'}
+                {activeSipCount > 0
+                  ? nextSipLabel
+                    ? `Next SIP · ${nextSipLabel}`
+                    : `${activeSipCount} active`
+                  : 'No active SIPs'}
               </Text>
             </View>
           </GlassCard>
@@ -162,12 +173,22 @@ export function InvestScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionLabel}>CATEGORIES</Text>
-            <Text style={styles.sectionHint}>TAP TO OPEN</Text>
+            {investments.length > 0 ? (
+              <Text style={styles.sectionHint}>TAP TO OPEN</Text>
+            ) : null}
           </View>
 
-          <View>
+          {investments.length === 0 ? (
+            <EmptyState
+              emoji="📈"
+              color={PlutoTheme.colors.gold}
+              title="No investments yet"
+              subtitle="Add Mutual Funds, Stocks, Gold, or SIPs to track your portfolio."
+            />
+          ) : (
+            <View>
             {categoryStats.map((cat) => {
-              const { Icon } = cat;
+              const emojiMeta = INVESTMENT_CATEGORY_EMOJI[cat.category];
               return (
                 <View key={cat.category}>
                   <Pressable
@@ -185,10 +206,11 @@ export function InvestScreen() {
                     ]}
                   >
                     <View style={styles.rowLeft}>
-                      <Icon
-                        size={20}
-                        color={PlutoTheme.colors.textSecondary}
-                        strokeWidth={1.75}
+                      <CategoryBadge
+                        emoji={emojiMeta.emoji}
+                        color={emojiMeta.color}
+                        size={40}
+                        emojiSize={18}
                       />
                       <View style={styles.rowTextWrap}>
                         <Text style={styles.rowTitle} numberOfLines={1}>
@@ -220,7 +242,8 @@ export function InvestScreen() {
                 </View>
               );
             })}
-          </View>
+            </View>
+          )}
         </View>
       </ScrollView>
 

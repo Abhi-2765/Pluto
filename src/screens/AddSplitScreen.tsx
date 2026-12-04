@@ -32,6 +32,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
+import { CategoryModal } from '@/components/transactions/CategoryModal';
 import { Divider } from '@/components/ui/Divider';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
@@ -44,6 +45,7 @@ import { makeInitials } from '@/data/mockLending';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useLending } from '@/hooks/useLending';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
+import type { CategoryItem } from '@/types/finance';
 
 const MIDDLE_BUTTON_GRADIENT: readonly [string, string, string] = [
   '#A5B4FC',
@@ -101,7 +103,7 @@ export function AddSplitScreen() {
     submitIndividualSplit,
     submitGroupSplit,
   } = useLending();
-  const { accounts } = useAccounts();
+  const { accounts, categories, setCategories } = useAccounts();
 
   const splitKind: 'individual' | 'group' =
     params.kind === 'group' || Boolean(params.groupId) ? 'group' : 'individual';
@@ -153,6 +155,8 @@ export function AddSplitScreen() {
   const [payerMemberSheetOpen, setPayerMemberSheetOpen] = useState(false);
   const [groupSheetOpen, setGroupSheetOpen] = useState(false);
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [splitCategory, setSplitCategory] = useState<CategoryItem | null>(null);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [newFriendOpen, setNewFriendOpen] = useState(false);
   const [newFriendName, setNewFriendName] = useState('');
@@ -323,13 +327,13 @@ export function AddSplitScreen() {
     }
   };
 
-  const handleCreateFriend = () => {
+  const handleCreateFriend = async () => {
     const trimmed = newFriendName.trim();
     if (!trimmed) {
       setNewFriendError('Enter friend name');
       return;
     }
-    const created = addFriend(trimmed);
+    const created = await addFriend(trimmed);
     setSelectedParticipantIds((prev) =>
       isSingleFriendMode ? [created.id] : [created.id, ...prev]
     );
@@ -338,14 +342,14 @@ export function AddSplitScreen() {
     setNewFriendOpen(false);
   };
 
-  const handleCreateGroup = () => {
+  const handleCreateGroup = async () => {
     const trimmed = newGroupName.trim();
     if (!trimmed) {
       setNewGroupError('Enter group name');
       return;
     }
     const count = Math.max(2, Number.parseInt(newGroupMembers, 10) || 2);
-    const created = addGroup(trimmed, count);
+    const created = await addGroup(trimmed, count);
     setSelectedGroupId(created.id);
     setNewGroupName('');
     setNewGroupMembers('3');
@@ -383,6 +387,8 @@ export function AddSplitScreen() {
           };
         }),
         accountId: payerMode === 'you' ? selectedAccountId ?? undefined : undefined,
+        note: noteInput.trim() || undefined,
+        category: splitCategory ?? undefined,
       });
     } else {
       submitIndividualSplit({
@@ -396,6 +402,8 @@ export function AddSplitScreen() {
           amount: shareByParticipant[friendId] ?? 0,
         })),
         accountId: payerMode === 'you' ? selectedAccountId ?? undefined : undefined,
+        note: noteInput.trim() || undefined,
+        category: splitCategory ?? undefined,
       });
     }
 
@@ -492,6 +500,29 @@ export function AddSplitScreen() {
                 </View>
               </Pressable>
             ) : null}
+
+            <Pressable
+              onPress={() => setCategoryModalOpen(true)}
+              style={({ pressed }) => [
+                styles.detailRow,
+                styles.detailRowBorderBottom,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.detailLabel}>CATEGORY</Text>
+              <View style={styles.detailRight}>
+                <Text style={styles.detailValue}>
+                  {splitCategory
+                    ? `${splitCategory.emoji}  ${splitCategory.name}`
+                    : '🤝  Split Bill'}
+                </Text>
+                <ChevronDown
+                  size={16}
+                  color={PlutoTheme.colors.textSecondary}
+                  strokeWidth={1.75}
+                />
+              </View>
+            </Pressable>
 
             <Pressable
               onPress={() => setDateSheetOpen(true)}
@@ -1133,6 +1164,19 @@ export function AddSplitScreen() {
         {newGroupError ? <RuledErrorText message={newGroupError} /> : null}
         <SheetSaveButton label="Create group" onPress={handleCreateGroup} />
       </RuledSheet>
+
+      <CategoryModal
+        visible={categoryModalOpen}
+        txType="Expense"
+        categories={categories}
+        selectedId={splitCategory?.id}
+        onSelect={(cat) => {
+          setSplitCategory(cat);
+          setCategoryModalOpen(false);
+        }}
+        onChangeCategories={setCategories}
+        onClose={() => setCategoryModalOpen(false)}
+      />
     </ScreenContainer>
   );
 }

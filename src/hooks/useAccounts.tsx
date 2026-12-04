@@ -2,25 +2,47 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from 'react';
 
-import { MOCK_ACCOUNTS, MOCK_DAY_ACTIVITIES } from '@/data/mockHome';
-import { MOCK_MONTH_TRANSACTIONS } from '@/data/mockTransactions';
+import { SYSTEM_TX_META } from '@/data/mockCategories';
+import {
+  adjustBankBalanceDb,
+  archiveBankAccountDb,
+  createBankAccountDb,
+  listBankAccounts,
+  listCategoriesDb,
+  listTransactionsDb,
+  removeTransactionBySourceDb,
+  syncCategoriesDb,
+  updateBankAccountDb,
+  upsertTransactionDb,
+} from '@/db';
+import { useUser } from '@/hooks/useUser';
 import type {
   ActivityTransaction,
   BankAccount,
+  CategoryItem,
   DayActivity,
   MonthTransactions,
+  TransactionKind,
+  TransactionTone,
 } from '@/types/finance';
+import {
+  CURRENT_MONTH_KEY,
+  formatMonthLabel,
+  removeTxFromDayActivities,
+  removeTxFromMonths,
+  TODAY_DATE_KEY,
+  upsertTxInDayActivities,
+  upsertTxInMonths,
+} from '@/utils/ledger';
 
 export const ACCOUNT_NAME_MAX = 15;
 export const ACCOUNT_TYPE_MAX = 15;
 export const ACCOUNT_TYPE_PRESETS = ['Saving', 'Current', 'Salary'] as const;
-
-const CURRENT_MONTH_KEY = '2026-12';
-const TODAY_DATE_KEY = '2026-12-04';
 
 export interface AccountInput {
   name: string;
@@ -29,29 +51,78 @@ export interface AccountInput {
   isPrimary?: boolean;
 }
 
-export interface ExpenseTransactionInput {
+export interface LedgerTransactionInput {
   title: string;
   amount: number;
   accountId?: string;
   badge?: string;
-  tone?: 'expense' | 'investment';
+  tone?: TransactionTone;
+  kind?: TransactionKind;
   metaPrefix?: string;
+  emoji?: string;
+  categoryId?: string;
+  categoryName?: string;
+  categoryColor?: string;
+  note?: string;
+  personalShare?: number;
+  dateKey?: string;
+  sourceRef?: string;
+  skipBalanceUpdate?: boolean;
+}
+
+export interface TransferTransactionInput {
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  dateKey?: string;
+  emoji?: string;
+  categoryId?: string;
+  categoryName?: string;
+  categoryColor?: string;
+  note?: string;
+}
+
+export interface BalanceAdjustment {
+  accountId: string;
+  delta: number;
 }
 
 interface AccountsContextValue {
   accounts: BankAccount[];
   totalBalance: number;
+  categories: CategoryItem[];
+  setCategories: (next: CategoryItem[]) => void;
   monthTransactions: MonthTransactions[];
   dayActivities: Record<string, DayActivity>;
   createAccount: (input: AccountInput) => void;
   updateAccount: (id: string, input: AccountInput) => void;
   deleteAccount: (id: string) => void;
-  recordExpenseTransaction: (input: ExpenseTransactionInput) => void;
-  recordIncomeTransaction: (input: ExpenseTransactionInput) => void;
+  recordExpenseTransaction: (input: LedgerTransactionInput) => void;
+  recordIncomeTransaction: (input: LedgerTransactionInput) => void;
+  recordTransferTransaction: (input: TransferTransactionInput) => void;
+  upsertSyncedTransaction: (
+    tx: ActivityTransaction,
+    adjustments?: BalanceAdjustment[]
+  ) => void;
+  removeSyncedTransaction: (
+    sourceRef: string,
+    adjustments?: BalanceAdjustment[]
+  ) => void;
   adjustAccountBalanceOnly: (accountId: string, delta: number) => void;
 }
 
 const AccountsContext = createContext<AccountsContextValue | null>(null);
+
+function emptyCurrentMonth(): MonthTransactions {
+  return {
+    key: CURRENT_MONTH_KEY,
+    label: formatMonthLabel(CURRENT_MONTH_KEY),
+    spent: 0,
+    income: 0,
+    categories: [],
+    groups: [],
+  };
+}
 
 function sanitizeField(value: string, maxLen: number): string {
   return value.trim().slice(0, maxLen);
@@ -67,12 +138,17 @@ function buildAdjustmentTx(
     id: `adj-${Date.now()}`,
     title: 'Balance adjustment',
     meta: `${accountName} · Manual edit`,
+    note: 'Manual balance correction',
     amount: delta,
     tone: isPositive ? 'income' : 'expense',
     showSign: isPositive,
-    icon: isPositive ? 'income' : 'transfer',
+    emoji: SYSTEM_TX_META.adjust.emoji,
+    categoryId: 'trf-adjust',
+    categoryName: 'Balance Adjust',
+    categoryColor: SYSTEM_TX_META.adjust.color,
     badge: 'Adjusted',
-    kind: isPositive ? 'income' : 'expense',
+    kind: 'transfer',
+    dateKey: TODAY_DATE_KEY,
     accountId,
   };
 }
@@ -123,13 +199,63 @@ function replaceAccountInTx(
 }
 
 export function AccountsProvider({ children }: { children: React.ReactNode }) {
-  const [accounts, setAccounts] = useState<BankAccount[]>(MOCK_ACCOUNTS);
+  const { user } = useUser();
+  const [accounts, setAccounts] = useState<BankAccount[]>([]);
+  const [categories, setCategoriesState] = useState<CategoryItem[]>([]);
   const [monthTransactions, setMonthTransactions] = useState<
     MonthTransactions[]
-  >(MOCK_MONTH_TRANSACTIONS);
+  >(() => [emptyCurrentMonth()]);
   const [dayActivities, setDayActivities] = useState<
     Record<string, DayActivity>
-  >(MOCK_DAY_ACTIVITIES);
+  >({});
+
+  useEffect(() => {
+    let mounted = true;
+    if (!user) {
+      setAccounts([]);
+      setCategoriesState([]);
+      setMonthTransactions([emptyCurrentMonth()]);
+      setDayActivities({});
+      return;
+    }
+
+    (async () => {
+      const [dbAccounts, dbCategories, dbTxs] = await Promise.all([
+        listBankAccounts(user.id),
+        listCategoriesDb(user.id),
+        listTransactionsDb(user.id),
+      ]);
+      if (!mounted) return;
+
+      setAccounts(dbAccounts);
+      setCategoriesState(dbCategories);
+
+      let months: MonthTransactions[] = [emptyCurrentMonth()];
+      let days: Record<string, DayActivity> = {};
+      for (let i = dbTxs.length - 1; i >= 0; i--) {
+        months = upsertTxInMonths(months, dbTxs[i]);
+        days = upsertTxInDayActivities(days, dbTxs[i]);
+      }
+      setMonthTransactions(months);
+      setDayActivities(days);
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [user]);
+
+  const setCategories = useCallback(
+    (next: CategoryItem[]) => {
+      setCategoriesState(next);
+      if (user) {
+        void syncCategoriesDb(user.id, next).then((synced) => {
+          setCategoriesState(synced);
+        });
+      }
+    },
+    [user]
+  );
 
   const totalBalance = useMemo(
     () => accounts.reduce((sum, acc) => sum + acc.balance, 0),
@@ -163,75 +289,68 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const insertTransactionIntoLedger = useCallback(
-    (tx: ActivityTransaction) => {
-      const addedIncome = tx.amount > 0 ? tx.amount : 0;
-      const addedSpent = tx.amount < 0 ? Math.abs(tx.amount) : 0;
-
-      setMonthTransactions((prev) =>
-        prev.map((month) => {
-          if (month.key !== CURRENT_MONTH_KEY) return month;
-          const hasToday = month.groups.some((g) => g.label === 'TODAY');
-          const nextGroups = hasToday
-            ? month.groups.map((g) =>
-                g.label === 'TODAY' ? { ...g, items: [tx, ...g.items] } : g
-              )
-            : [{ label: 'TODAY', items: [tx] }, ...month.groups];
-
+  const applyBalanceAdjustments = useCallback(
+    (adjustments?: BalanceAdjustment[]) => {
+      if (!adjustments || adjustments.length === 0) return;
+      const deltaByAcc = new Map<string, number>();
+      for (const adj of adjustments) {
+        if (!adj.delta) continue;
+        deltaByAcc.set(
+          adj.accountId,
+          (deltaByAcc.get(adj.accountId) ?? 0) + adj.delta
+        );
+      }
+      if (deltaByAcc.size === 0) return;
+      setAccounts((prev) =>
+        prev.map((acc) => {
+          const delta = deltaByAcc.get(acc.id);
+          if (!delta) return acc;
           return {
-            ...month,
-            income: month.income + addedIncome,
-            spent: month.spent + addedSpent,
-            groups: nextGroups,
+            ...acc,
+            balance: Math.max(0, Math.round(acc.balance + delta)),
           };
         })
       );
-
-      setDayActivities((prev) => {
-        const existing = prev[TODAY_DATE_KEY];
-        const base: DayActivity = existing ?? {
-          dateKey: TODAY_DATE_KEY,
-          spent: 0,
-          income: 0,
-          items: [],
-          more: [],
-        };
-        return {
-          ...prev,
-          [TODAY_DATE_KEY]: {
-            ...base,
-            spent: base.spent + addedSpent,
-            income: base.income + addedIncome,
-            items: [tx, ...base.items],
-          },
-        };
-      });
+      for (const [accId, delta] of deltaByAcc.entries()) {
+        if (/^\d+$/.test(accId)) {
+          void adjustBankBalanceDb(Number(accId), delta);
+        }
+      }
     },
     []
-  );
-
-  const recordAdjustment = useCallback(
-    (accountId: string, accountName: string, delta: number) => {
-      if (delta === 0) return;
-      insertTransactionIntoLedger(
-        buildAdjustmentTx(accountId, accountName, delta)
-      );
-    },
-    [insertTransactionIntoLedger]
   );
 
   const adjustAccountBalanceOnly = useCallback(
     (accountId: string, delta: number) => {
-      if (!delta) return;
-      setAccounts((prev) =>
-        prev.map((acc) =>
-          acc.id === accountId
-            ? { ...acc, balance: Math.max(0, Math.round(acc.balance + delta)) }
-            : acc
-        )
-      );
+      applyBalanceAdjustments([{ accountId, delta }]);
     },
-    []
+    [applyBalanceAdjustments]
+  );
+
+  const upsertSyncedTransaction = useCallback(
+    (tx: ActivityTransaction, adjustments?: BalanceAdjustment[]) => {
+      applyBalanceAdjustments(adjustments);
+      setMonthTransactions((prev) => upsertTxInMonths(prev, tx));
+      setDayActivities((prev) => upsertTxInDayActivities(prev, tx));
+      if (user) {
+        void upsertTransactionDb(user.id, tx);
+      }
+    },
+    [applyBalanceAdjustments, user]
+  );
+
+  const removeSyncedTransaction = useCallback(
+    (sourceRef: string, adjustments?: BalanceAdjustment[]) => {
+      applyBalanceAdjustments(adjustments);
+      setMonthTransactions((prev) => removeTxFromMonths(prev, sourceRef, true));
+      setDayActivities((prev) =>
+        removeTxFromDayActivities(prev, sourceRef, true)
+      );
+      if (user) {
+        void removeTransactionBySourceDb(user.id, sourceRef);
+      }
+    },
+    [applyBalanceAdjustments, user]
   );
 
   const recordAccountLedgerTx = useCallback(
@@ -243,8 +362,18 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         accountId,
         badge,
         tone,
-        metaPrefix = direction === 'outflow' ? 'EMI' : 'Sale',
-      }: ExpenseTransactionInput
+        kind,
+        metaPrefix,
+        emoji,
+        categoryId,
+        categoryName,
+        categoryColor,
+        note,
+        personalShare,
+        dateKey,
+        sourceRef,
+        skipBalanceUpdate,
+      }: LedgerTransactionInput
     ) => {
       const absAmount = Math.max(0, Math.round(amount));
       if (!absAmount) return;
@@ -253,67 +382,133 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         ? accounts.find((acc) => acc.id === accountId)
         : undefined;
 
-      if (matchedAccount) {
-        adjustAccountBalanceOnly(
-          matchedAccount.id,
-          direction === 'inflow' ? absAmount : -absAmount
-        );
-      }
-
       const isInflow = direction === 'inflow';
-      insertTransactionIntoLedger({
-        id: `tx-${Date.now()}`,
-        title,
-        meta: matchedAccount
-          ? `${metaPrefix} · ${matchedAccount.name}`
-          : metaPrefix,
-        amount: isInflow ? absAmount : -absAmount,
-        tone: tone ?? (isInflow ? 'income' : 'expense'),
-        showSign: isInflow,
-        icon: isInflow ? 'income' : 'transfer',
-        badge,
-        kind: isInflow ? 'income' : 'expense',
-        accountId: matchedAccount?.id,
-      });
+      const resolvedPrefix = metaPrefix ?? (isInflow ? 'Income' : 'Expense');
+      const resolvedMeta = matchedAccount
+        ? `${resolvedPrefix} · ${matchedAccount.name}`
+        : resolvedPrefix;
+
+      const adjustments: BalanceAdjustment[] =
+        matchedAccount && !skipBalanceUpdate
+          ? [
+              {
+                accountId: matchedAccount.id,
+                delta: isInflow ? absAmount : -absAmount,
+              },
+            ]
+          : [];
+
+      upsertSyncedTransaction(
+        {
+          id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          title,
+          meta: resolvedMeta,
+          amount: isInflow ? absAmount : -absAmount,
+          tone: tone ?? (isInflow ? 'income' : 'expense'),
+          showSign: isInflow,
+          emoji:
+            emoji ??
+            (isInflow
+              ? SYSTEM_TX_META.income.emoji
+              : SYSTEM_TX_META.expense.emoji),
+          categoryId,
+          categoryName,
+          categoryColor,
+          note: note?.trim() || undefined,
+          personalShare,
+          badge,
+          kind: kind ?? (isInflow ? 'income' : 'expense'),
+          dateKey: dateKey ?? TODAY_DATE_KEY,
+          sourceRef,
+          accountId: matchedAccount?.id,
+        },
+        adjustments
+      );
     },
-    [accounts, adjustAccountBalanceOnly, insertTransactionIntoLedger]
+    [accounts, upsertSyncedTransaction]
   );
 
   const recordExpenseTransaction = useCallback(
-    (input: ExpenseTransactionInput) =>
-      recordAccountLedgerTx('outflow', input),
+    (input: LedgerTransactionInput) => recordAccountLedgerTx('outflow', input),
     [recordAccountLedgerTx]
   );
 
   const recordIncomeTransaction = useCallback(
-    (input: ExpenseTransactionInput) =>
-      recordAccountLedgerTx('inflow', input),
+    (input: LedgerTransactionInput) => recordAccountLedgerTx('inflow', input),
     [recordAccountLedgerTx]
   );
 
-  const createAccount = useCallback((input: AccountInput) => {
-    const nextName = sanitizeField(input.name, ACCOUNT_NAME_MAX);
-    const nextKind =
-      sanitizeField(input.kind, ACCOUNT_TYPE_MAX) || 'Saving';
-    const nextBalance = Math.max(0, Math.round(input.balance));
+  const recordTransferTransaction = useCallback(
+    ({
+      fromAccountId,
+      toAccountId,
+      amount,
+      dateKey,
+      emoji = SYSTEM_TX_META.transfer.emoji,
+      categoryId = 'trf-self',
+      categoryName = 'Self Transfer',
+      categoryColor = '#2F6BFF',
+      note,
+    }: TransferTransactionInput) => {
+      const absAmount = Math.max(0, Math.round(amount));
+      if (!absAmount || fromAccountId === toAccountId) return;
 
-    if (!nextName) return;
+      const fromAcc = accounts.find((a) => a.id === fromAccountId);
+      const toAcc = accounts.find((a) => a.id === toAccountId);
+      if (!fromAcc || !toAcc) return;
 
-    const created: BankAccount = {
-      id: `acc-${Date.now()}`,
-      name: nextName,
-      kind: nextKind,
-      balance: nextBalance,
-      isPrimary: Boolean(input.isPrimary),
-    };
+      upsertSyncedTransaction(
+        {
+          id: `trf-${Date.now()}`,
+          title: `${fromAcc.name} → ${toAcc.name}`,
+          meta: `${categoryName} · ${fromAcc.name}`,
+          amount: absAmount,
+          tone: 'transfer',
+          emoji,
+          categoryId,
+          categoryName,
+          categoryColor,
+          note: note?.trim() || undefined,
+          kind: 'transfer',
+          dateKey: dateKey ?? TODAY_DATE_KEY,
+          accountId: fromAcc.id,
+        },
+        [
+          { accountId: fromAcc.id, delta: -absAmount },
+          { accountId: toAcc.id, delta: absAmount },
+        ]
+      );
+    },
+    [accounts, upsertSyncedTransaction]
+  );
 
-    setAccounts((prev) => {
-      const normalized = input.isPrimary
-        ? prev.map((acc) => ({ ...acc, isPrimary: false }))
-        : prev;
-      return [created, ...normalized];
-    });
-  }, []);
+  const createAccount = useCallback(
+    (input: AccountInput) => {
+      const nextName = sanitizeField(input.name, ACCOUNT_NAME_MAX);
+      const nextKind =
+        sanitizeField(input.kind, ACCOUNT_TYPE_MAX) || 'Saving';
+      const nextBalance = Math.max(0, Math.round(input.balance));
+
+      if (!nextName) return;
+
+      if (user) {
+        void createBankAccountDb(user.id, {
+          name: nextName,
+          kind: nextKind,
+          balance: nextBalance,
+          isPrimary: Boolean(input.isPrimary),
+        }).then((created) => {
+          setAccounts((prev) => {
+            const normalized = created.isPrimary
+              ? prev.map((acc) => ({ ...acc, isPrimary: false }))
+              : prev;
+            return [created, ...normalized];
+          });
+        });
+      }
+    },
+    [user]
+  );
 
   const updateAccount = useCallback(
     (id: string, input: AccountInput) => {
@@ -344,21 +539,34 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         })
       );
 
+      if (user && /^\d+$/.test(id)) {
+        void updateBankAccountDb(user.id, Number(id), {
+          name: nextName,
+          kind: nextKind,
+          balance: nextBalance,
+          isPrimary: Boolean(input.isPrimary),
+        });
+      }
+
       if (existing.name !== nextName) {
         mapAllTransactions((tx) => replaceAccountInTx(tx, existing, nextName));
       }
 
       if (delta !== 0) {
-        recordAdjustment(id, nextName, delta);
+        upsertSyncedTransaction(buildAdjustmentTx(id, nextName, delta));
       }
     },
-    [accounts, mapAllTransactions, recordAdjustment]
+    [accounts, mapAllTransactions, upsertSyncedTransaction, user]
   );
 
   const deleteAccount = useCallback(
     (id: string) => {
       const target = accounts.find((acc) => acc.id === id);
       setAccounts((prev) => prev.filter((acc) => acc.id !== id));
+
+      if (user && /^\d+$/.test(id)) {
+        void archiveBankAccountDb(user.id, Number(id));
+      }
 
       if (target) {
         const deprecatedLabel = `<${target.name}|Deprecated>`;
@@ -367,7 +575,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [accounts, mapAllTransactions]
+    [accounts, mapAllTransactions, user]
   );
 
   return (
@@ -375,6 +583,8 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
       value={{
         accounts,
         totalBalance,
+        categories,
+        setCategories,
         monthTransactions,
         dayActivities,
         createAccount,
@@ -382,6 +592,9 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         deleteAccount,
         recordExpenseTransaction,
         recordIncomeTransaction,
+        recordTransferTransaction,
+        upsertSyncedTransaction,
+        removeSyncedTransaction,
         adjustAccountBalanceOnly,
       }}
     >

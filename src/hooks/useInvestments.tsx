@@ -2,18 +2,29 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
 } from 'react';
 
-import { MOCK_INVESTMENTS } from '@/data/mockInvest';
-import { useAccounts } from '@/hooks/useAccounts';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
+import {
+  addHoldingTxDb,
+  archiveHoldingDb,
+  createHoldingDb,
+  deleteHoldingTxDb,
+  listHoldingsDb,
+  updateHoldingMetaDb,
+  updateHoldingTxDb,
+} from '@/db';
+import { type BalanceAdjustment, useAccounts } from '@/hooks/useAccounts';
+import { useUser } from '@/hooks/useUser';
 import type {
   HoldingTransaction,
   HoldingTxType,
-  InvestmentCategory,
   InvestmentItem,
   SipStatus,
 } from '@/types/finance';
+import { getTodayLabel, parseDateLabelToKey } from '@/utils/ledger';
 
 export type HoldingCreateInput = Omit<InvestmentItem, 'id' | 'transactions'>;
 
@@ -59,118 +70,208 @@ function computeInvested(transactions: HoldingTransaction[]): number {
   return Math.max(0, Math.round(sum));
 }
 
-function getTodayLabel(): string {
-  return '04 Dec 2026';
-}
-
 export function InvestmentsProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const { user } = useUser();
   const {
-    recordExpenseTransaction,
-    recordIncomeTransaction,
-    adjustAccountBalanceOnly,
+    accounts,
+    upsertSyncedTransaction,
+    removeSyncedTransaction,
   } = useAccounts();
 
-  const [investments, setInvestments] =
-    useState<InvestmentItem[]>(MOCK_INVESTMENTS);
+  const [investments, setInvestments] = useState<InvestmentItem[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!user) {
+      setInvestments([]);
+      return;
+    }
+    void listHoldingsDb(user.id).then((rows) => {
+      if (mounted) setInvestments(rows);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [user]);
+
+  const syncHoldingTxToLedger = useCallback(
+    (
+      holding: Pick<InvestmentItem, 'id' | 'name' | 'category'>,
+      tx: HoldingTransaction,
+      adjustments?: BalanceAdjustment[]
+    ) => {
+      const meta = INVESTMENT_CATEGORY_EMOJI[holding.category];
+      const isSell = tx.type === 'Sell';
+      const acc = tx.accountId
+        ? accounts.find((a) => a.id === tx.accountId)
+        : undefined;
+      const prefix = isSell
+        ? 'Sold'
+        : tx.type === 'SIP'
+          ? `SIP · ${holding.category}`
+          : holding.category;
+
+      upsertSyncedTransaction(
+        {
+          id: `invtx-${tx.id}`,
+          sourceRef: `inv:${holding.id}:${tx.id}`,
+          title: holding.name,
+          meta: acc ? `${prefix} · ${acc.name}` : prefix,
+          note: tx.note,
+          amount: isSell ? tx.amount : -tx.amount,
+          tone: isSell ? 'income' : 'investment',
+          showSign: isSell,
+          emoji: isSell ? '💹' : meta.emoji,
+          categoryId: meta.categoryId,
+          categoryName: holding.category,
+          categoryColor: meta.color,
+          badge: tx.type === 'SIP' ? 'SIP' : isSell ? 'Sold' : holding.category,
+          kind: isSell ? 'income' : 'investment',
+          dateKey: parseDateLabelToKey(tx.dateLabel),
+          accountId: acc?.id,
+        },
+        adjustments
+      );
+    },
+    [accounts, upsertSyncedTransaction]
+  );
 
   const createHolding = useCallback(
     (input: HoldingCreateInput, accountId?: string) => {
-      const initialTx: HoldingTransaction = {
-        id: `ht-${Date.now()}`,
-        dateLabel: getTodayLabel(),
-        type: input.isSip ? 'SIP' : 'Buy',
-        amount: Math.max(0, Math.round(input.invested)),
-        accountId,
-        note: input.isSip ? `${input.sipFrequency ?? 'Monthly'} SIP` : undefined,
-      };
+      if (!user) return;
+      const amount = Math.max(0, Math.round(input.invested));
+      const initialTx =
+        amount > 0
+          ? {
+              dateLabel: getTodayLabel(),
+              type: (input.isSip ? 'SIP' : 'Buy') as HoldingTxType,
+              amount,
+              accountId,
+              note: input.isSip
+                ? `${input.sipFrequency ?? 'Monthly'} SIP`
+                : undefined,
+            }
+          : undefined;
 
-      const created: InvestmentItem = {
-        id: `inv-${Date.now()}`,
-        ...input,
-        invested: initialTx.amount,
-        transactions: initialTx.amount > 0 ? [initialTx] : [],
-      };
-
-      setInvestments((prev) => [created, ...prev]);
-
-      if (accountId && initialTx.amount > 0) {
-        recordExpenseTransaction({
-          title: input.name,
-          amount: initialTx.amount,
-          accountId,
-          badge: input.category,
-          tone: 'investment',
-          metaPrefix: 'Invest',
-        });
-      }
+      void createHoldingDb(
+        user.id,
+        { ...input, invested: amount },
+        initialTx
+      ).then((created) => {
+        setInvestments((prev) => [created, ...prev]);
+        if (created.transactions[0]) {
+          syncHoldingTxToLedger(
+            created,
+            created.transactions[0],
+            accountId ? [{ accountId, delta: -amount }] : undefined
+          );
+        }
+      });
     },
-    [recordExpenseTransaction]
+    [syncHoldingTxToLedger, user]
   );
 
   const updateHolding = useCallback(
     (id: string, input: HoldingCreateInput) => {
       setInvestments((prev) =>
-        prev.map((item) => {
-          if (item.id !== id) return item;
-          return {
-            ...item,
-            ...input,
-          };
-        })
+        prev.map((item) => (item.id === id ? { ...item, ...input } : item))
       );
+      if (user && /^\d+$/.test(id)) {
+        void updateHoldingMetaDb(user.id, Number(id), input);
+      }
     },
-    []
+    [user]
   );
 
-  const deleteHolding = useCallback((id: string) => {
-    setInvestments((prev) => prev.filter((item) => item.id !== id));
-  }, []);
+  const deleteHolding = useCallback(
+    (id: string) => {
+      const target = investments.find((item) => item.id === id);
+      setInvestments((prev) => prev.filter((item) => item.id !== id));
+      if (user && /^\d+$/.test(id)) {
+        void archiveHoldingDb(user.id, Number(id));
+      }
+      if (target) {
+        for (const tx of target.transactions) {
+          removeSyncedTransaction(`inv:${id}:${tx.id}`);
+        }
+      }
+    },
+    [investments, removeSyncedTransaction, user]
+  );
 
-  const setSipStatus = useCallback((id: string, status: SipStatus) => {
-    setInvestments((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, sipStatus: status } : item
-      )
-    );
-  }, []);
+  const setSipStatus = useCallback(
+    (id: string, status: SipStatus) => {
+      setInvestments((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, sipStatus: status } : item
+        )
+      );
+      if (user && /^\d+$/.test(id)) {
+        void updateHoldingMetaDb(user.id, Number(id), { sipStatus: status });
+      }
+    },
+    [user]
+  );
 
-  const updateSip = useCallback((id: string, input: SipEditInput) => {
-    setInvestments((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              isSip: true,
-              sipAmount: Math.max(0, Math.round(input.sipAmount)),
-              sipFrequency: input.sipFrequency,
-              nextSipLabel: input.nextSipLabel?.trim() || 'Next cycle',
-              sipStatus: input.sipStatus ?? item.sipStatus ?? 'Active',
-            }
-          : item
-      )
-    );
-  }, []);
+  const updateSip = useCallback(
+    (id: string, input: SipEditInput) => {
+      const nextPatch = {
+        isSip: true,
+        sipAmount: Math.max(0, Math.round(input.sipAmount)),
+        sipFrequency: input.sipFrequency,
+        nextSipLabel: input.nextSipLabel?.trim() || 'Next cycle',
+        sipStatus: input.sipStatus ?? ('Active' as SipStatus),
+      };
+      setInvestments((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...nextPatch,
+                sipStatus: input.sipStatus ?? item.sipStatus ?? 'Active',
+              }
+            : item
+        )
+      );
+      if (user && /^\d+$/.test(id)) {
+        void updateHoldingMetaDb(user.id, Number(id), nextPatch);
+      }
+    },
+    [user]
+  );
 
-  const deleteSip = useCallback((id: string) => {
-    setInvestments((prev) =>
-      prev.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              isSip: false,
-              sipAmount: undefined,
-              sipStatus: undefined,
-              sipFrequency: undefined,
-              nextSipLabel: undefined,
-            }
-          : item
-      )
-    );
-  }, []);
+  const deleteSip = useCallback(
+    (id: string) => {
+      setInvestments((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                isSip: false,
+                sipAmount: undefined,
+                sipStatus: undefined,
+                sipFrequency: undefined,
+                nextSipLabel: undefined,
+              }
+            : item
+        )
+      );
+      if (user && /^\d+$/.test(id)) {
+        void updateHoldingMetaDb(user.id, Number(id), {
+          isSip: false,
+          sipAmount: undefined,
+          sipStatus: undefined,
+          sipFrequency: undefined,
+          nextSipLabel: undefined,
+        });
+      }
+    },
+    [user]
+  );
 
   const addHoldingTransaction = useCallback(
     (holdingId: string, input: HoldingTxInput) => {
@@ -180,47 +281,45 @@ export function InvestmentsProvider({
       const absAmount = Math.max(0, Math.round(input.amount));
       if (!absAmount) return;
 
-      const created: HoldingTransaction = {
-        id: `ht-${Date.now()}`,
+      const txData = {
         dateLabel: input.dateLabel,
         type: input.type,
         amount: absAmount,
         accountId: input.accountId,
         note: input.note?.trim() || undefined,
       };
+      const delta = input.type === 'Sell' ? absAmount : -absAmount;
 
-      setInvestments((prev) =>
-        prev.map((item) => {
-          if (item.id !== holdingId) return item;
-          const nextTxs = [created, ...item.transactions];
-          return {
-            ...item,
-            transactions: nextTxs,
-            invested: computeInvested(nextTxs),
-          };
-        })
-      );
-
-      if (input.type === 'Sell' && input.accountId) {
-        recordIncomeTransaction({
-          title: target.name,
-          amount: absAmount,
-          accountId: input.accountId,
-          badge: 'Sold',
-          metaPrefix: 'Sold',
-        });
-      } else if (input.type !== 'Sell' && input.accountId) {
-        recordExpenseTransaction({
-          title: target.name,
-          amount: absAmount,
-          accountId: input.accountId,
-          badge: target.category,
-          tone: 'investment',
-          metaPrefix: input.type === 'SIP' ? 'SIP' : 'Invest',
-        });
+      if (/^\d+$/.test(holdingId)) {
+        const nextInvested = computeInvested([
+          { id: 'tmp', ...txData },
+          ...target.transactions,
+        ]);
+        void addHoldingTxDb(Number(holdingId), txData, nextInvested).then(
+          (created) => {
+            setInvestments((prev) =>
+              prev.map((item) => {
+                if (item.id !== holdingId) return item;
+                const nextTxs = [created, ...item.transactions];
+                return {
+                  ...item,
+                  transactions: nextTxs,
+                  invested: computeInvested(nextTxs),
+                };
+              })
+            );
+            syncHoldingTxToLedger(
+              target,
+              created,
+              input.accountId
+                ? [{ accountId: input.accountId, delta }]
+                : undefined
+            );
+          }
+        );
       }
     },
-    [investments, recordExpenseTransaction, recordIncomeTransaction]
+    [investments, syncHoldingTxToLedger]
   );
 
   const updateHoldingTransaction = useCallback(
@@ -232,41 +331,51 @@ export function InvestmentsProvider({
       const absAmount = Math.max(0, Math.round(input.amount));
       if (!absAmount) return;
 
-      // Reconcile bank account balance delta if account-linked
+      const adjustments: BalanceAdjustment[] = [];
       if (prevTx.accountId) {
         const prevSigned =
           prevTx.type === 'Sell' ? prevTx.amount : -prevTx.amount;
-        adjustAccountBalanceOnly(prevTx.accountId, -prevSigned);
+        adjustments.push({ accountId: prevTx.accountId, delta: -prevSigned });
       }
       if (input.accountId) {
         const nextSigned = input.type === 'Sell' ? absAmount : -absAmount;
-        adjustAccountBalanceOnly(input.accountId, nextSigned);
+        adjustments.push({ accountId: input.accountId, delta: nextSigned });
       }
 
-      setInvestments((prev) =>
-        prev.map((item) => {
-          if (item.id !== holdingId) return item;
-          const nextTxs = item.transactions.map((tx) =>
-            tx.id === txId
-              ? {
-                  ...tx,
-                  dateLabel: input.dateLabel,
-                  type: input.type,
-                  amount: absAmount,
-                  accountId: input.accountId,
-                  note: input.note?.trim() || undefined,
-                }
-              : tx
-          );
-          return {
-            ...item,
-            transactions: nextTxs,
-            invested: computeInvested(nextTxs),
-          };
-        })
+      const updatedTx: HoldingTransaction = {
+        ...prevTx,
+        dateLabel: input.dateLabel,
+        type: input.type,
+        amount: absAmount,
+        accountId: input.accountId,
+        note: input.note?.trim() || undefined,
+      };
+
+      const nextTxs = holding.transactions.map((tx) =>
+        tx.id === txId ? updatedTx : tx
       );
+      const nextInvested = computeInvested(nextTxs);
+
+      setInvestments((prev) =>
+        prev.map((item) =>
+          item.id === holdingId
+            ? { ...item, transactions: nextTxs, invested: nextInvested }
+            : item
+        )
+      );
+
+      if (/^\d+$/.test(holdingId) && /^\d+$/.test(txId)) {
+        void updateHoldingTxDb(
+          Number(holdingId),
+          Number(txId),
+          updatedTx,
+          nextInvested
+        );
+      }
+
+      syncHoldingTxToLedger(holding, updatedTx, adjustments);
     },
-    [investments, adjustAccountBalanceOnly]
+    [investments, syncHoldingTxToLedger]
   );
 
   const deleteHoldingTransaction = useCallback(
@@ -275,25 +384,31 @@ export function InvestmentsProvider({
       const prevTx = holding?.transactions.find((t) => t.id === txId);
       if (!holding || !prevTx) return;
 
+      const adjustments: BalanceAdjustment[] = [];
       if (prevTx.accountId) {
         const prevSigned =
           prevTx.type === 'Sell' ? prevTx.amount : -prevTx.amount;
-        adjustAccountBalanceOnly(prevTx.accountId, -prevSigned);
+        adjustments.push({ accountId: prevTx.accountId, delta: -prevSigned });
       }
 
+      const nextTxs = holding.transactions.filter((tx) => tx.id !== txId);
+      const nextInvested = computeInvested(nextTxs);
+
       setInvestments((prev) =>
-        prev.map((item) => {
-          if (item.id !== holdingId) return item;
-          const nextTxs = item.transactions.filter((tx) => tx.id !== txId);
-          return {
-            ...item,
-            transactions: nextTxs,
-            invested: computeInvested(nextTxs),
-          };
-        })
+        prev.map((item) =>
+          item.id === holdingId
+            ? { ...item, transactions: nextTxs, invested: nextInvested }
+            : item
+        )
       );
+
+      if (/^\d+$/.test(holdingId) && /^\d+$/.test(txId)) {
+        void deleteHoldingTxDb(Number(holdingId), Number(txId), nextInvested);
+      }
+
+      removeSyncedTransaction(`inv:${holdingId}:${txId}`, adjustments);
     },
-    [investments, adjustAccountBalanceOnly]
+    [investments, removeSyncedTransaction]
   );
 
   return (

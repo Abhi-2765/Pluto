@@ -7,6 +7,7 @@ const FILTER_OPTIONS: LedgerFilterOption[] = [
   'All',
   'Expenses',
   'Income',
+  'Investments',
   'Transfers',
   'Lent & Borrowed',
 ];

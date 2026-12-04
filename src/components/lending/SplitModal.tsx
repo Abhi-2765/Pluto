@@ -19,6 +19,7 @@ import type {
   LedgerGroup,
   SplitDirection,
 } from '@/types/finance';
+import { getTodayDate, getTodayLabel } from '@/utils/ledger';
 
 export type SplitActionMode =
   | 'Lent (They owe)'
@@ -76,9 +77,7 @@ export function SplitModal({
   );
   const [selectedName, setSelectedName] = useState('');
   const [accountChoice, setAccountChoice] = useState('');
-  const [splitDate, setSplitDate] = useState<Date | null>(
-    () => new Date(2026, 11, 4)
-  );
+  const [splitDate, setSplitDate] = useState<Date | null>(getTodayDate);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
 
@@ -114,7 +113,7 @@ export function SplitModal({
     );
     const primaryAcc = accounts.find((a) => a.isPrimary) ?? accounts[0];
     setAccountChoice(primaryAcc?.name ?? NO_ACCOUNT_OPTION);
-    setSplitDate(new Date(2026, 11, 4));
+    setSplitDate(getTodayDate());
     setNote('');
     setError('');
   }, [
@@ -178,7 +177,7 @@ export function SplitModal({
       title: note.trim() || defaultTitle,
       amount: parsedAmount,
       direction,
-      dateLabel: splitDate ? formatCalendarDate(splitDate) : '04 Dec 2026',
+      dateLabel: splitDate ? formatCalendarDate(splitDate) : getTodayLabel(),
       accountId: chosenAccount?.id,
       note: note.trim() || undefined,
     });

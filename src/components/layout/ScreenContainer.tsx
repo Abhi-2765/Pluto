@@ -10,7 +10,6 @@ interface ScreenContainerProps {
   edges?: Edge[];
   style?: ViewStyle;
   showFloatingAdd?: boolean;
-  onAddPress?: (actionId: string) => void;
 }
 
 export function ScreenContainer({
@@ -18,13 +17,12 @@ export function ScreenContainer({
   edges = ['top'],
   style,
   showFloatingAdd = false,
-  onAddPress,
 }: ScreenContainerProps) {
   return (
     <SafeAreaView edges={edges} style={[styles.root, style]}>
       <View style={styles.inner}>
         {children}
-        {showFloatingAdd ? <AddButton floating onPress={onAddPress} /> : null}
+        {showFloatingAdd ? <AddButton floating /> : null}
       </View>
     </SafeAreaView>
   );

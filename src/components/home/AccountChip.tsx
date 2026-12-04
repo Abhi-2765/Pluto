@@ -1,5 +1,12 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Plus } from 'lucide-react-native';
@@ -16,15 +23,24 @@ const CARD_WIDTH = 256;
 const CARD_GAP = 12;
 
 export function AccountChip({ accounts }: AccountChipProps) {
+  const { width } = useWindowDimensions();
+  const isEmpty = accounts.length === 0;
+  const fullCardWidth = Math.max(256, width - PlutoTheme.spacing.screenPadding * 2);
+
   return (
     <View style={styles.section}>
+      <Text style={styles.sectionHeading}>ACCOUNTS</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         decelerationRate="fast"
         snapToInterval={CARD_WIDTH + CARD_GAP}
         snapToAlignment="start"
-        contentContainerStyle={styles.scrollContent}
+        scrollEnabled={!isEmpty}
+        contentContainerStyle={[
+          styles.scrollContent,
+          isEmpty && styles.scrollContentEmpty,
+        ]}
       >
         {accounts.map((account) => (
           <View key={account.id} style={styles.card}>
@@ -47,6 +63,7 @@ export function AccountChip({ accounts }: AccountChipProps) {
           accessibilityLabel="Add account"
           style={({ pressed }) => [
             styles.addCard,
+            isEmpty && { width: fullCardWidth, minHeight: 108 },
             pressed && styles.addCardPressed,
           ]}
         >
@@ -55,7 +72,9 @@ export function AccountChip({ accounts }: AccountChipProps) {
             color={PlutoTheme.colors.textSecondary}
             strokeWidth={1.75}
           />
-          <Text style={styles.addCardLabel}>Add account</Text>
+          <Text style={styles.addCardLabel}>
+            {isEmpty ? 'Add your first bank account' : 'Add account'}
+          </Text>
         </Pressable>
       </ScrollView>
     </View>
@@ -66,10 +85,23 @@ const styles = StyleSheet.create({
   section: {
     marginBottom: PlutoTheme.spacing.lg,
   },
+  sectionHeading: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
+    lineHeight: PlutoTheme.typography.sectionLabel.lineHeight,
+    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
+    textTransform: 'uppercase',
+    color: PlutoTheme.colors.textSecondary,
+    paddingHorizontal: PlutoTheme.spacing.screenPadding,
+    marginBottom: 10,
+  },
   scrollContent: {
     paddingLeft: 0,
     paddingRight: PlutoTheme.spacing.screenPadding,
     gap: CARD_GAP,
+  },
+  scrollContentEmpty: {
+    paddingHorizontal: PlutoTheme.spacing.screenPadding,
   },
   card: {
     width: CARD_WIDTH,

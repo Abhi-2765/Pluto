@@ -207,8 +207,11 @@ export function FriendDetailScreen() {
             <Text style={styles.sectionLabel}>SHARED GROUPS</Text>
             <View>
               {sharedGroups.map((group, idx) => {
-                const pos = group.balance > 0;
-                const neg = group.balance < 0;
+                const friendShare =
+                  group.memberBalances.find((m) => m.memberId === friend.id)
+                    ?.balance ?? 0;
+                const pos = friendShare > 0;
+                const neg = friendShare < 0;
                 return (
                   <View key={group.id}>
                     <Pressable
@@ -231,8 +234,8 @@ export function FriendDetailScreen() {
                       </View>
                       <View style={styles.sharedGroupRight}>
                         <AmountText
-                          amount={group.balance}
-                          showSign={group.balance !== 0}
+                          amount={friendShare}
+                          showSign={friendShare !== 0}
                           style={[
                             styles.sharedGroupAmount,
                             {

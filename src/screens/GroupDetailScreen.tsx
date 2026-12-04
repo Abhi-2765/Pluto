@@ -439,8 +439,9 @@ export function GroupDetailScreen() {
         initialType="Friend"
         onClose={() => setNewFriendOpen(false)}
         onAddFriend={(name) => {
-          const created = addFriend(name);
-          toggleGroupMember(group.id, created.id);
+          void addFriend(name).then((created) => {
+            toggleGroupMember(group.id, created.id);
+          });
         }}
         onAddGroup={() => {}}
       />

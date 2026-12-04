@@ -4,6 +4,7 @@ import {
   Dimensions,
   Pressable,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 import Animated, {
@@ -36,11 +37,7 @@ export interface RadialOption {
   id: string;
   label: string;
   color: string;
-  Icon: React.ComponentType<{
-    size?: number;
-    color?: string;
-    strokeWidth?: number;
-  }>;
+  emoji: string;
 }
 
 export interface NodePosition {
@@ -294,7 +291,7 @@ function RadialNode({
   activeIndexSv: SharedValue<number>;
   onPress: () => void;
 }) {
-  const { Icon, color, label } = option;
+  const { emoji, color, label } = option;
   const tapScale = useSharedValue(1);
   const boxWidth = Math.max(72, nodeSize + 16);
 
@@ -355,11 +352,7 @@ function RadialNode({
             circleHighlightStyle,
           ]}
         >
-          <Icon
-            size={20}
-            color="rgba(255, 255, 255, 0.88)"
-            strokeWidth={1.75}
-          />
+          <Text style={styles.nodeEmoji}>{emoji}</Text>
         </Animated.View>
       </Pressable>
       <Animated.Text
@@ -394,6 +387,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#161618',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  nodeEmoji: {
+    fontSize: 22,
+    lineHeight: 26,
   },
   nodeLabel: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,

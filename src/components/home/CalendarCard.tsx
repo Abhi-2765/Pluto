@@ -1,36 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 
 import { AmountText } from '@/components/ui/AmountText';
 import { Divider } from '@/components/ui/Divider';
 import { TransactionRow } from '@/components/ui/TransactionRow';
 import { PlutoTheme } from '@/theme/tokens';
 import type { ActivityTransaction, DayActivity } from '@/types/finance';
+import {
+  buildMonthGrid,
+  getTodayDate,
+  MONTH_FULL,
+  pad2,
+  toDateKey,
+  WEEKDAYS,
+} from '@/utils/ledger';
 
 interface CalendarCardProps {
   activities: Record<string, DayActivity>;
   initialYear?: number;
-  initialMonth?: number; // 0-indexed (11 = December)
+  initialMonth?: number;
   initialDay?: number;
 }
-
-const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const MONTH_NAMES = [
-  'JANUARY',
-  'FEBRUARY',
-  'MARCH',
-  'APRIL',
-  'MAY',
-  'JUNE',
-  'JULY',
-  'AUGUST',
-  'SEPTEMBER',
-  'OCTOBER',
-  'NOVEMBER',
-  'DECEMBER',
-];
 
 const EMPTY_ITEMS: ActivityTransaction[] = [
   {
@@ -41,10 +34,6 @@ const EMPTY_ITEMS: ActivityTransaction[] = [
     tone: 'neutral',
   },
 ];
-
-function pad2(n: number): string {
-  return n < 10 ? `0${n}` : String(n);
-}
 
 function getDotColors(activity?: DayActivity): string[] {
   if (!activity) return [];
@@ -59,57 +48,63 @@ function getDotColors(activity?: DayActivity): string[] {
 
 export function CalendarCard({
   activities,
-  initialYear = 2026,
-  initialMonth = 11,
-  initialDay = 2,
+  initialYear,
+  initialMonth,
+  initialDay,
 }: CalendarCardProps) {
-  const [year, setYear] = useState(initialYear);
-  const [month, setMonth] = useState(initialMonth);
-  const [selectedDay, setSelectedDay] = useState(initialDay);
-  const [expanded, setExpanded] = useState(false);
+  const today = getTodayDate();
+  const todayYear = today.getFullYear();
+  const todayMonth = today.getMonth();
+  const todayDay = today.getDate();
+  const todayKey = toDateKey(today);
 
-  const cells = useMemo(() => {
-    const firstDay = new Date(year, month, 1).getDay();
-    const leadingBlanks = (firstDay + 6) % 7;
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const totalCells = leadingBlanks + daysInMonth;
-    const trailingBlanks = (7 - (totalCells % 7)) % 7;
+  const [year, setYear] = useState(initialYear ?? todayYear);
+  const [month, setMonth] = useState(initialMonth ?? todayMonth);
+  const [selectedDay, setSelectedDay] = useState(initialDay ?? todayDay);
 
-    const list: (number | null)[] = [];
-    for (let i = 0; i < leadingBlanks; i++) list.push(null);
-    for (let d = 1; d <= daysInMonth; d++) list.push(d);
-    for (let i = 0; i < trailingBlanks; i++) list.push(null);
-    return list;
-  }, [year, month]);
-
-  const rows = useMemo(() => {
-    const chunked: (number | null)[][] = [];
-    for (let i = 0; i < cells.length; i += 7) {
-      chunked.push(cells.slice(i, i + 7));
-    }
-    return chunked;
-  }, [cells]);
+  const { rows } = useMemo(() => buildMonthGrid(year, month), [year, month]);
 
   const selectedKey = `${year}-${pad2(month + 1)}-${pad2(selectedDay)}`;
   const activeData = activities[selectedKey];
   const spent = activeData ? -Math.abs(activeData.spent) : 0;
   const income = activeData ? Math.abs(activeData.income) : 0;
   const items = activeData?.items.length ? activeData.items : EMPTY_ITEMS;
-  const moreItems = activeData?.more ?? [];
+  const hasActivity = Boolean(
+    activeData && (activeData.items.length > 0 || activeData.more.length > 0)
+  );
+
+  const canNextMonth =
+    year < todayYear || (year === todayYear && month < todayMonth);
 
   const changeMonth = (delta: number) => {
+    if (delta > 0 && !canNextMonth) return;
     void Haptics.selectionAsync();
     const next = new Date(year, month + delta, 1);
-    setYear(next.getFullYear());
-    setMonth(next.getMonth());
-    setSelectedDay(1);
-    setExpanded(false);
+    const nextY = next.getFullYear();
+    const nextM = next.getMonth();
+    setYear(nextY);
+    setMonth(nextM);
+    if (nextY === todayYear && nextM === todayMonth) {
+      setSelectedDay(todayDay);
+    } else {
+      setSelectedDay(1);
+    }
   };
 
   const handleSelectDay = (day: number) => {
     void Haptics.selectionAsync();
     setSelectedDay(day);
-    setExpanded(false);
+  };
+
+  const handleViewMore = () => {
+    void Haptics.selectionAsync();
+    router.push({
+      pathname: '/(tabs)/transactions',
+      params: {
+        monthKey: selectedKey.slice(0, 7),
+        dateKey: selectedKey,
+      },
+    });
   };
 
   return (
@@ -117,7 +112,7 @@ export function CalendarCard({
       {/* 1. Calendar Month Header */}
       <View style={styles.monthHeader}>
         <Text style={styles.monthTitle}>
-          {MONTH_NAMES[month]} {year}
+          {MONTH_FULL[month]} {year}
         </Text>
         <View style={styles.monthNav}>
           <Pressable
@@ -135,10 +130,15 @@ export function CalendarCard({
           </Pressable>
           <Pressable
             onPress={() => changeMonth(1)}
+            disabled={!canNextMonth}
             accessibilityLabel="Next month"
             accessibilityRole="button"
             hitSlop={10}
-            style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.navBtn,
+              !canNextMonth && styles.navBtnDisabled,
+              pressed && canNextMonth && styles.pressed,
+            ]}
           >
             <ChevronRight
               size={14}
@@ -168,24 +168,30 @@ export function CalendarCard({
                 return <View key={`blank-${rIdx}-${cIdx}`} style={styles.dayCell} />;
               }
 
-              const isSelected = day === selectedDay;
               const dateKey = `${year}-${pad2(month + 1)}-${pad2(day)}`;
-              const dots = getDotColors(activities[dateKey]);
+              const isSelected = day === selectedDay;
+              const isToday = dateKey === todayKey;
+              const isFuture = dateKey > todayKey;
+              const dots = isFuture ? [] : getDotColors(activities[dateKey]);
 
               return (
                 <Pressable
                   key={dateKey}
+                  disabled={isFuture}
                   onPress={() => handleSelectDay(day)}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
+                  accessibilityState={{ selected: isSelected, disabled: isFuture }}
                   style={[
                     styles.dayCell,
+                    isToday && !isSelected && styles.dayCellToday,
                     isSelected && styles.dayCellSelected,
+                    isFuture && styles.dayCellFuture,
                   ]}
                 >
                   <Text
                     style={[
                       styles.dayText,
+                      isToday && !isSelected && styles.dayTextToday,
                       isSelected && styles.dayTextSelected,
                     ]}
                   >
@@ -236,34 +242,20 @@ export function CalendarCard({
           </View>
         ))}
 
-        {expanded &&
-          moreItems.map((item) => (
-            <View key={item.id}>
-              <Divider />
-              <TransactionRow item={item} />
-            </View>
-          ))}
-
-        {moreItems.length > 0 ? (
+        {hasActivity ? (
           <>
             <Divider />
             <Pressable
-              onPress={() => {
-                void Haptics.selectionAsync();
-                setExpanded((prev) => !prev);
-              }}
+              onPress={handleViewMore}
               accessibilityRole="button"
-              accessibilityState={{ expanded }}
+              accessibilityLabel="View day transactions"
               style={({ pressed }) => [styles.viewMoreBtn, pressed && styles.pressed]}
             >
-              <Text style={styles.viewMoreText}>
-                {expanded ? 'Show less' : 'View more'}
-              </Text>
-              <ChevronDown
+              <Text style={styles.viewMoreText}>View more</Text>
+              <ChevronRight
                 size={16}
                 color={PlutoTheme.colors.green}
                 strokeWidth={1.75}
-                style={expanded ? styles.rotated : undefined}
               />
             </Pressable>
           </>
@@ -312,6 +304,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  navBtnDisabled: {
+    opacity: 0.25,
+  },
   gridWrapper: {
     paddingHorizontal: 14,
     paddingVertical: 16,
@@ -343,9 +338,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  dayCellToday: {
+    borderColor: PlutoTheme.colors.blue,
+    backgroundColor: 'rgba(47, 107, 255, 0.14)',
+  },
   dayCellSelected: {
     borderColor: PlutoTheme.colors.green,
     backgroundColor: '#161618',
+  },
+  dayCellFuture: {
+    opacity: 0.26,
   },
   dayText: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
@@ -353,6 +355,10 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontVariant: PlutoTheme.typography.amount.fontVariant,
     color: PlutoTheme.colors.textSecondary,
+  },
+  dayTextToday: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    color: PlutoTheme.colors.textPrimary,
   },
   dayTextSelected: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
@@ -415,9 +421,6 @@ const styles = StyleSheet.create({
     fontSize: PlutoTheme.typography.secondary.fontSize,
     lineHeight: PlutoTheme.typography.secondary.lineHeight,
     color: PlutoTheme.colors.green,
-  },
-  rotated: {
-    transform: [{ rotate: '180deg' }],
   },
   pressed: {
     opacity: 0.7,

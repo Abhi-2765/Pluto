@@ -6,7 +6,13 @@ import {
   PlusJakartaSans_700Bold,
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import {
+  DarkTheme,
+  Stack,
+  ThemeProvider,
+  useRouter,
+  useSegments,
+} from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -15,11 +21,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { MenuDrawer } from '@/components/layout/MenuDrawer';
 import { AccountsProvider } from '@/hooks/useAccounts';
+import { CreditCardsProvider } from '@/hooks/useCreditCards';
 import { HideBalancesProvider } from '@/hooks/useHideBalances';
 import { InvestmentsProvider } from '@/hooks/useInvestments';
 import { LendingProvider } from '@/hooks/useLending';
+import { LoansProvider } from '@/hooks/useLoans';
 import { MenuDrawerProvider } from '@/hooks/useMenuDrawer';
+import { PlanProvider } from '@/hooks/usePlan';
 import { QuickAddProvider } from '@/hooks/useQuickAdd';
+import { UserProvider, useUser } from '@/hooks/useUser';
 import { PlutoTheme } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,6 +45,34 @@ const PlutoNavigationTheme = {
     primary: PlutoTheme.colors.green,
   },
 };
+
+function AuthGate({ children }: { children: React.ReactNode }) {
+  const { user, isReady } = useUser();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isReady) return;
+    const topRoute = segments[0];
+
+    if (!user) {
+      if (topRoute !== 'auth') {
+        router.replace('/auth');
+      }
+      return;
+    }
+
+    if (topRoute === 'auth') {
+      router.replace('/');
+    }
+  }, [isReady, user, segments, router]);
+
+  if (!isReady) {
+    return null;
+  }
+
+  return <>{children}</>;
+}
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -62,26 +100,38 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <HideBalancesProvider>
-          <AccountsProvider>
-            <InvestmentsProvider>
-              <LendingProvider>
-                <MenuDrawerProvider>
-                  <QuickAddProvider>
-                    <ThemeProvider value={PlutoNavigationTheme}>
-                      <StatusBar style="light" />
-                      <Stack
-                        screenOptions={{
-                          headerShown: false,
-                          contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
-                        }}
-                      />
-                      <MenuDrawer />
-                    </ThemeProvider>
-                  </QuickAddProvider>
-                </MenuDrawerProvider>
-              </LendingProvider>
-            </InvestmentsProvider>
-          </AccountsProvider>
+          <UserProvider>
+            <AccountsProvider>
+              <PlanProvider>
+                <CreditCardsProvider>
+                  <LoansProvider>
+                    <InvestmentsProvider>
+                      <LendingProvider>
+                        <MenuDrawerProvider>
+                          <QuickAddProvider>
+                            <ThemeProvider value={PlutoNavigationTheme}>
+                              <StatusBar style="light" />
+                              <AuthGate>
+                                <Stack
+                                  screenOptions={{
+                                    headerShown: false,
+                                    contentStyle: {
+                                      backgroundColor: PlutoTheme.colors.canvas,
+                                    },
+                                  }}
+                                />
+                                <MenuDrawer />
+                              </AuthGate>
+                            </ThemeProvider>
+                          </QuickAddProvider>
+                        </MenuDrawerProvider>
+                      </LendingProvider>
+                    </InvestmentsProvider>
+                  </LoansProvider>
+                </CreditCardsProvider>
+              </PlanProvider>
+            </AccountsProvider>
+          </UserProvider>
         </HideBalancesProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

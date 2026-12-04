@@ -9,9 +9,15 @@ import type { CategorySlice } from '@/types/finance';
 
 interface SpendingPieCardProps {
   categories: CategorySlice[];
+  title?: string;
+  emptyMessage?: string;
 }
 
-export function SpendingPieCard({ categories }: SpendingPieCardProps) {
+export function SpendingPieCard({
+  categories,
+  title = 'SPENDING BY CATEGORY',
+  emptyMessage = 'No spending recorded for this month',
+}: SpendingPieCardProps) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const { hidden } = useHideBalances();
 
@@ -30,9 +36,9 @@ export function SpendingPieCard({ categories }: SpendingPieCardProps) {
   if (categories.length === 0) {
     return (
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>SPENDING BY CATEGORY</Text>
+        <Text style={styles.sectionTitle}>{title}</Text>
         <View style={styles.emptyCard}>
-          <Text style={styles.emptyText}>No spending recorded for this month</Text>
+          <Text style={styles.emptyText}>{emptyMessage}</Text>
         </View>
       </View>
     );
@@ -51,7 +57,7 @@ export function SpendingPieCard({ categories }: SpendingPieCardProps) {
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>SPENDING BY CATEGORY</Text>
+        <Text style={styles.sectionTitle}>{title}</Text>
 
         <View style={styles.pill}>
           {activeSlice ? (
@@ -60,6 +66,7 @@ export function SpendingPieCard({ categories }: SpendingPieCardProps) {
                 style={[styles.pillDot, { backgroundColor: activeSlice.color }]}
               />
               <Text style={styles.pillTextActive}>
+                {activeSlice.emoji ? `${activeSlice.emoji} ` : ''}
                 {activeSlice.label} ·{' '}
                 {hidden ? '₹ ••••' : formatINR(activeSlice.amount)} (
                 {activeSlice.pct}%)

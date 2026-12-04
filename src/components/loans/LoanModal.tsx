@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/RuledForm';
 import { INTEREST_PERIODS, LOAN_FREQUENCIES } from '@/data/mockLoans';
 import type { LoanFrequency, LoanItem } from '@/types/finance';
+import { clampDay } from '@/utils/ledger';
 
 const LOAN_NAME_MAX = 24;
 
@@ -35,12 +36,6 @@ function sanitizeDecimal(raw: string): string {
   const parts = cleaned.split('.');
   if (parts.length <= 1) return cleaned;
   return `${parts[0]}.${parts.slice(1).join('')}`;
-}
-
-function clampDay(raw: string, fallback: number): number {
-  const num = parseInt(raw.replace(/[^0-9]/g, ''), 10);
-  if (Number.isNaN(num) || num < 1) return fallback;
-  return Math.min(31, num);
 }
 
 export function LoanModal({

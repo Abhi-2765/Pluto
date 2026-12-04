@@ -17,6 +17,7 @@ import { Trash2, X } from 'lucide-react-native';
 
 import { DatePickerField } from '@/components/ui/DatePickerField';
 import { Divider } from '@/components/ui/Divider';
+import { ExpandableSheet } from '@/components/ui/ExpandableSheet';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { PlutoTheme } from '@/theme/tokens';
 
@@ -35,6 +36,8 @@ interface RuledSheetProps {
   title: string;
   onClose: () => void;
   onRequestClose?: () => void;
+  expandable?: boolean;
+  initialRatio?: number;
   children: React.ReactNode;
   overlayModal?: React.ReactNode;
 }
@@ -45,9 +48,55 @@ export function RuledSheet({
   title,
   onClose,
   onRequestClose,
+  expandable = false,
+  initialRatio = 0.78,
   children,
   overlayModal,
 }: RuledSheetProps) {
+  const headerNode = (
+    <>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          style={styles.closeBtn}
+        >
+          <X size={20} color="#9A9A9A" strokeWidth={1.75} />
+        </Pressable>
+      </View>
+      <Divider />
+    </>
+  );
+
+  if (expandable) {
+    return (
+      <ExpandableSheet
+        visible={visible}
+        onClose={onClose}
+        onRequestClose={onRequestClose}
+        initialRatio={initialRatio}
+        header={headerNode}
+        overlayModal={overlayModal}
+      >
+        {({ onContentScroll }) => (
+          <ScrollView
+            contentContainerStyle={styles.body}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            onScroll={onContentScroll}
+            scrollEventThrottle={16}
+          >
+            {children}
+          </ScrollView>
+        )}
+      </ExpandableSheet>
+    );
+  }
+
   return (
     <Modal
       visible={visible}
@@ -63,20 +112,7 @@ export function RuledSheet({
         <Pressable style={styles.scrim} onPress={onClose} />
 
         <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {title}
-            </Text>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              style={styles.closeBtn}
-            >
-              <X size={20} color="#9A9A9A" strokeWidth={1.75} />
-            </Pressable>
-          </View>
-          <Divider />
+          {headerNode}
 
           <ScrollView
             contentContainerStyle={styles.body}

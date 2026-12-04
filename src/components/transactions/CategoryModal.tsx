@@ -1,46 +1,68 @@
-import React, {
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronRight,
+  ArrowRight,
+  Check,
+  Pencil,
   Plus,
   Search,
+  Trash2,
+  X,
 } from 'lucide-react-native';
 
-import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import {
+  CategoryBadge,
+  getAccentContrastColor,
+  getCategoryAccentColor,
+  withHexAlpha,
+} from '@/components/ui/CategoryIcon';
 import { Divider } from '@/components/ui/Divider';
-import { CATEGORY_ICONS } from '@/data/mockCategories';
+import { ExpandableSheet } from '@/components/ui/ExpandableSheet';
+import {
+  CATEGORY_COLOR_PALETTE,
+  CATEGORY_EMOJIS,
+  CATEGORY_PRESET_GROUPS,
+} from '@/data/mockCategories';
 import { PlutoTheme } from '@/theme/tokens';
-import type {
-  CategoryIconName,
-  CategoryItem,
-  CategoryType,
-  TxModalType,
-} from '@/types/finance';
+import type { CategoryItem, CategoryType, TxModalType } from '@/types/finance';
+import { mapTxTypeToCategoryType } from '@/utils/ledger';
 
-const BASE_TYPES: CategoryType[] = ['Expense', 'Income', 'Investment'];
+const GRID_HORIZONTAL_PADDING = 16;
+const GRID_GAP = 10;
+const GRID_COLUMNS = 3;
 
-function mapTxTypeToCategoryType(txType: TxModalType): CategoryType {
-  if (txType === 'Income') return 'Income';
-  if (txType === 'Investment') return 'Investment';
-  return 'Expense';
+type ModalViewMode = 'grid' | 'presets' | 'form';
+
+function moveCategoryInType(
+  categories: CategoryItem[],
+  type: CategoryType,
+  id: string,
+  delta: -1 | 1
+): CategoryItem[] {
+  const indices: number[] = [];
+  categories.forEach((item, idx) => {
+    if (item.type === type) indices.push(idx);
+  });
+  const posInType = indices.findIndex((idx) => categories[idx].id === id);
+  const nextPos = posInType + delta;
+  if (posInType < 0 || nextPos < 0 || nextPos >= indices.length) {
+    return categories;
+  }
+  const next = [...categories];
+  const fromIdx = indices[posInType];
+  const toIdx = indices[nextPos];
+  [next[fromIdx], next[toIdx]] = [next[toIdx], next[fromIdx]];
+  return next;
 }
 
 interface CategoryModalProps {
@@ -49,503 +71,849 @@ interface CategoryModalProps {
   categories: CategoryItem[];
   selectedId?: string;
   onSelect: (category: CategoryItem) => void;
-  onCreateCategory: (
-    category: CategoryItem,
-    parentId?: string
-  ) => void;
+  onChangeCategories: (next: CategoryItem[]) => void;
   onClose: () => void;
 }
 
+/** Cashew-style expandable category selector with search, group chips, and emoji+color tiles. */
 export function CategoryModal({
   visible,
   txType,
   categories,
   selectedId,
   onSelect,
-  onCreateCategory,
+  onChangeCategories,
   onClose,
 }: CategoryModalProps) {
-  const initialCatType = mapTxTypeToCategoryType(txType);
+  const { width: windowWidth } = useWindowDimensions();
 
-  const orderedTabs = useMemo(() => {
-    return [
-      initialCatType,
-      ...BASE_TYPES.filter((t) => t !== initialCatType),
-    ];
-  }, [initialCatType]);
+  const tileWidth = useMemo(() => {
+    const usable =
+      windowWidth - GRID_HORIZONTAL_PADDING * 2 - GRID_GAP * (GRID_COLUMNS - 1);
+    return Math.max(92, Math.floor(usable / GRID_COLUMNS));
+  }, [windowWidth]);
+  const tileHeight = Math.max(104, Math.round(tileWidth * 0.96));
 
-  const [activeTab, setActiveTab] = useState<CategoryType>(initialCatType);
-  const [search, setSearch] = useState('');
-  const deferredSearch = useDeferredValue(search);
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [creating, setCreating] = useState(false);
+  const categoryType = mapTxTypeToCategoryType(txType);
+  const accentColor = getCategoryAccentColor(categoryType);
+  const contrastColor = getAccentContrastColor(categoryType);
+  const accentTint = withHexAlpha(accentColor, 0.14);
 
-  // Create form state
-  const [newName, setNewName] = useState('');
-  const [newType, setNewType] = useState<CategoryType>(initialCatType);
-  const [isSub, setIsSub] = useState(false);
-  const [parentId, setParentId] = useState<string>('');
-  const [newIcon, setNewIcon] = useState<CategoryIconName>('utensils');
+  const [viewMode, setViewMode] = useState<ModalViewMode>('grid');
+  const [editMode, setEditMode] = useState(false);
+  const [focusedEditId, setFocusedEditId] = useState<string | null>(null);
+
+  // Search & group navigation
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery);
+  const [activeGroup, setActiveGroup] = useState<string>('All');
+
+  // Create / Edit form state
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formEmoji, setFormEmoji] = useState('🍽️');
+  const [formColor, setFormColor] = useState<string>(CATEGORY_COLOR_PALETTE[0]);
 
   useEffect(() => {
     if (visible) {
-      setActiveTab(initialCatType);
-      setNewType(initialCatType);
-      setSearch('');
-      setCreating(false);
+      setViewMode('grid');
+      setEditMode(false);
+      setFocusedEditId(null);
+      setEditingItemId(null);
+      setSearchQuery('');
+      setActiveGroup('All');
     }
-  }, [visible, initialCatType]);
+  }, [visible, categoryType]);
 
-  const filteredCategories = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase();
-    return categories
-      .filter((c) => c.type === activeTab)
-      .filter((c) => {
-        if (!q) return true;
-        const matchMain = c.name.toLowerCase().includes(q);
-        const matchSub = c.subCategories?.some((s) =>
-          s.name.toLowerCase().includes(q)
-        );
-        return matchMain || matchSub;
-      });
-  }, [categories, activeTab, deferredSearch]);
-
-  const parentCandidates = useMemo(
-    () => categories.filter((c) => c.type === newType),
-    [categories, newType]
+  const tabCategories = useMemo(
+    () => categories.filter((c) => c.type === categoryType),
+    [categories, categoryType]
   );
 
-  useEffect(() => {
-    if (isSub && !parentId && parentCandidates.length > 0) {
-      setParentId(parentCandidates[0].id);
-    }
-  }, [isSub, parentId, parentCandidates]);
+  const availableGroups = useMemo(() => {
+    const presetGroups = CATEGORY_PRESET_GROUPS[categoryType].map(
+      (g) => g.groupName
+    );
+    const activeSet = new Set(
+      tabCategories.map((c) => c.groupName).filter(Boolean)
+    );
+    const list =
+      viewMode === 'presets'
+        ? presetGroups
+        : presetGroups.filter((g) => activeSet.has(g));
+    return ['All', ...list];
+  }, [categoryType, tabCategories, viewMode]);
 
-  const toggleExpand = (id: string) => {
+  useEffect(() => {
+    if (!availableGroups.includes(activeGroup)) {
+      setActiveGroup('All');
+    }
+  }, [availableGroups, activeGroup]);
+
+  const filteredGridCategories = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return tabCategories.filter((cat) => {
+      if (activeGroup !== 'All' && cat.groupName !== activeGroup) return false;
+      if (!q) return true;
+      return (
+        cat.name.toLowerCase().includes(q) ||
+        (cat.groupName?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [tabCategories, activeGroup, deferredSearch]);
+
+  const filteredPresetGroups = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    return CATEGORY_PRESET_GROUPS[categoryType]
+      .filter((g) => activeGroup === 'All' || g.groupName === activeGroup)
+      .map((g) => ({
+        ...g,
+        items: !q
+          ? g.items
+          : g.items.filter(
+              (item) =>
+                item.name.toLowerCase().includes(q) ||
+                g.groupName.toLowerCase().includes(q)
+            ),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [categoryType, activeGroup, deferredSearch]);
+
+  const focusedIndex = useMemo(
+    () => tabCategories.findIndex((c) => c.id === focusedEditId),
+    [tabCategories, focusedEditId]
+  );
+
+  const focusedItem =
+    focusedIndex >= 0 ? tabCategories[focusedIndex] : null;
+
+  const openCreateForm = () => {
     void Haptics.selectionAsync();
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+    const firstPreset = CATEGORY_PRESET_GROUPS[categoryType][0]?.items[0];
+    setEditingItemId(null);
+    setFormName('');
+    setFormEmoji(firstPreset?.emoji ?? '✨');
+    setFormColor(firstPreset?.color ?? accentColor);
+    setViewMode('form');
   };
 
-  const handleSaveNew = () => {
-    const trimmed = newName.trim();
+  const openEditForm = (item: CategoryItem) => {
+    void Haptics.selectionAsync();
+    setEditingItemId(item.id);
+    setFormName(item.name);
+    setFormEmoji(item.emoji);
+    setFormColor(item.color);
+    setViewMode('form');
+  };
+
+  const handleDeleteCategory = (id: string) => {
+    void Haptics.selectionAsync();
+    onChangeCategories(categories.filter((c) => c.id !== id));
+    if (focusedEditId === id) setFocusedEditId(null);
+  };
+
+  const handleTogglePreset = (presetItem: CategoryItem) => {
+    void Haptics.selectionAsync();
+    const exists = categories.some(
+      (c) =>
+        c.id === presetItem.id ||
+        (c.type === presetItem.type &&
+          c.name.toLowerCase() === presetItem.name.toLowerCase())
+    );
+    if (exists) {
+      onChangeCategories(
+        categories.filter(
+          (c) =>
+            c.id !== presetItem.id &&
+            !(
+              c.type === presetItem.type &&
+              c.name.toLowerCase() === presetItem.name.toLowerCase()
+            )
+        )
+      );
+      return;
+    }
+    onChangeCategories([...categories, presetItem]);
+  };
+
+  const handleSaveForm = () => {
+    const trimmed = formName.trim();
     if (!trimmed) return;
 
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    const created: CategoryItem = {
-      id: `cat-${Date.now()}`,
-      name: trimmed,
-      type: newType,
-      icon: newIcon,
-    };
 
-    onCreateCategory(created, isSub ? parentId : undefined);
-    setNewName('');
-    setIsSub(false);
-    setCreating(false);
+    if (editingItemId) {
+      const updated = categories.map((c) =>
+        c.id === editingItemId
+          ? { ...c, name: trimmed, emoji: formEmoji, color: formColor }
+          : c
+      );
+      onChangeCategories(updated);
+      setEditingItemId(null);
+      setViewMode('grid');
+      return;
+    }
+
+    const created: CategoryItem = {
+      id: `cat-custom-${Date.now()}`,
+      name: trimmed,
+      type: categoryType,
+      emoji: formEmoji,
+      color: formColor,
+      groupName: 'Custom',
+    };
+    onChangeCategories([...categories, created]);
+    setViewMode('grid');
     onSelect(created);
   };
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={creating ? () => setCreating(false) : onClose}
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.overlay}
-      >
-        <Pressable style={styles.scrim} onPress={onClose} />
+  const handleBack = () => {
+    if (viewMode === 'form') {
+      setViewMode(editingItemId ? 'grid' : 'presets');
+      setEditingItemId(null);
+      return;
+    }
+    if (viewMode === 'presets') {
+      setViewMode('grid');
+      setActiveGroup('All');
+      setSearchQuery('');
+      return;
+    }
+    onClose();
+  };
 
-        <View style={styles.sheet}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Pressable
-              onPress={creating ? () => setCreating(false) : onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={styles.backBtn}
+  const lowerType = categoryType.toLowerCase();
+  const headerTitle =
+    viewMode === 'form'
+      ? editingItemId
+        ? `Edit ${lowerType} category`
+        : `Create ${lowerType} category`
+      : viewMode === 'presets'
+        ? `Add ${lowerType} category`
+        : `Select ${lowerType} category`;
+
+  const headerNode = (
+    <>
+      <View style={styles.header}>
+        <Pressable
+          onPress={handleBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={styles.backBtn}
+        >
+          <ArrowLeft
+            size={20}
+            color={PlutoTheme.colors.textPrimary}
+            strokeWidth={1.75}
+          />
+        </Pressable>
+
+        <Text style={styles.headerTitle}>{headerTitle}</Text>
+
+        {viewMode === 'grid' ? (
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setEditMode((prev) => !prev);
+              setFocusedEditId(null);
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={editMode ? 'Done editing' : 'Edit grid'}
+            style={styles.headerActionBtn}
+          >
+            <Text
+              style={[
+                styles.headerActionText,
+                editMode && {
+                  fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+                  color: accentColor,
+                },
+              ]}
             >
-              <ArrowLeft
-                size={20}
-                color={PlutoTheme.colors.textPrimary}
-                strokeWidth={1.75}
-              />
-            </Pressable>
-            <Text style={styles.headerTitle}>
-              {creating ? 'Create category' : 'Category'}
+              {editMode ? 'Done' : 'Edit'}
             </Text>
-          </View>
-          <Divider />
+          </Pressable>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
+      </View>
+      <Divider />
+    </>
+  );
 
-          {!creating ? (
+  const subHeaderNode =
+    viewMode === 'presets' || (viewMode === 'form' && !editingItemId) ? (
+      <>
+        <View style={styles.modeSwitchRow}>
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setViewMode('presets');
+              setActiveGroup('All');
+            }}
+            style={[
+              styles.modePill,
+              viewMode === 'presets' && {
+                borderColor: accentColor,
+                backgroundColor: accentTint,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.modePillText,
+                viewMode === 'presets' && {
+                  fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+                  color: accentColor,
+                },
+              ]}
+            >
+              From presets
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={openCreateForm}
+            style={[
+              styles.modePill,
+              viewMode === 'form' && {
+                borderColor: accentColor,
+                backgroundColor: accentTint,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.modePillText,
+                viewMode === 'form' && {
+                  fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+                  color: accentColor,
+                },
+              ]}
+            >
+              Create custom
+            </Text>
+          </Pressable>
+        </View>
+        <Divider />
+      </>
+    ) : null;
+
+  const renderSearchAndGroups = (snapToFullScreen: () => void) => (
+    <View style={styles.filterHeader}>
+      <View style={styles.searchBar}>
+        <Search
+          size={16}
+          color={PlutoTheme.colors.textSecondary}
+          strokeWidth={1.75}
+        />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onFocus={snapToFullScreen}
+          placeholder={`Search ${lowerType} categories...`}
+          placeholderTextColor={PlutoTheme.colors.textSecondary}
+          style={styles.searchInput}
+          returnKeyType="search"
+        />
+        {searchQuery.length > 0 ? (
+          <Pressable
+            onPress={() => setSearchQuery('')}
+            hitSlop={8}
+            accessibilityLabel="Clear search"
+          >
+            <X size={16} color={PlutoTheme.colors.textSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {availableGroups.length > 2 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.groupChipsRow}
+        >
+          {availableGroups.map((group) => {
+            const active = activeGroup === group;
+            return (
+              <Pressable
+                key={group}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setActiveGroup(group);
+                }}
+                style={[
+                  styles.groupChip,
+                  active && {
+                    borderColor: accentColor,
+                    backgroundColor: accentTint,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.groupChipText,
+                    active && {
+                      color: accentColor,
+                      fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+                    },
+                  ]}
+                >
+                  {group}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+
+  const footerNode =
+    viewMode === 'grid' && editMode ? (
+      <>
+        <Divider />
+        <View style={styles.editDock}>
+          {focusedItem ? (
             <>
-              {/* Search */}
-              <View style={styles.searchWrap}>
-                <Search
+              <Pressable
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  onChangeCategories(
+                    moveCategoryInType(
+                      categories,
+                      categoryType,
+                      focusedItem.id,
+                      -1
+                    )
+                  );
+                }}
+                disabled={focusedIndex <= 0}
+                style={[
+                  styles.dockBtn,
+                  focusedIndex <= 0 && styles.dockBtnDisabled,
+                ]}
+              >
+                <ArrowLeft
                   size={16}
-                  color="#9A9A9A"
+                  color={PlutoTheme.colors.textPrimary}
                   strokeWidth={1.75}
                 />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  onChangeCategories(
+                    moveCategoryInType(
+                      categories,
+                      categoryType,
+                      focusedItem.id,
+                      1
+                    )
+                  );
+                }}
+                disabled={focusedIndex >= tabCategories.length - 1}
+                style={[
+                  styles.dockBtn,
+                  focusedIndex >= tabCategories.length - 1 &&
+                    styles.dockBtnDisabled,
+                ]}
+              >
+                <ArrowRight
+                  size={16}
+                  color={PlutoTheme.colors.textPrimary}
+                  strokeWidth={1.75}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => openEditForm(focusedItem)}
+                style={styles.dockBtnWide}
+              >
+                <Pencil
+                  size={15}
+                  color={PlutoTheme.colors.textPrimary}
+                  strokeWidth={1.75}
+                />
+                <Text style={styles.dockBtnText}>Edit</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => handleDeleteCategory(focusedItem.id)}
+                style={[styles.dockBtnWide, styles.dockDeleteBtn]}
+              >
+                <Trash2
+                  size={15}
+                  color={PlutoTheme.colors.red}
+                  strokeWidth={1.75}
+                />
+                <Text style={styles.dockDeleteText}>Remove</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Text style={styles.editHint}>
+              Tap a category to reorder or edit, or tap × to remove
+            </Text>
+          )}
+        </View>
+      </>
+    ) : viewMode === 'presets' ? (
+      <>
+        <Divider />
+        <View style={styles.presetsFooter}>
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setViewMode('grid');
+              setActiveGroup('All');
+              setSearchQuery('');
+            }}
+            style={[styles.donePresetsBtn, { backgroundColor: accentColor }]}
+          >
+            <Text style={[styles.donePresetsBtnText, { color: contrastColor }]}>
+              Done
+            </Text>
+          </Pressable>
+        </View>
+      </>
+    ) : null;
+
+  return (
+    <ExpandableSheet
+      visible={visible}
+      onClose={onClose}
+      onRequestClose={handleBack}
+      initialRatio={0.76}
+      header={headerNode}
+      subHeader={subHeaderNode}
+      footer={footerNode}
+    >
+      {({ onContentScroll, snapToFullScreen }) => {
+        if (viewMode === 'grid') {
+          return (
+            <ScrollView
+              style={styles.bodyScroll}
+              contentContainerStyle={styles.gridScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              onScroll={onContentScroll}
+              scrollEventThrottle={16}
+            >
+              {renderSearchAndGroups(snapToFullScreen)}
+
+              <View style={styles.squareGrid}>
+                {filteredGridCategories.map((cat) => {
+                  const isSelected = !editMode && selectedId === cat.id;
+                  const isFocused = editMode && focusedEditId === cat.id;
+                  const tileColor = cat.color || accentColor;
+
+                  return (
+                    <View
+                      key={cat.id}
+                      style={{ width: tileWidth, height: tileHeight }}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          void Haptics.selectionAsync();
+                          if (editMode) {
+                            setFocusedEditId((prev) =>
+                              prev === cat.id ? null : cat.id
+                            );
+                          } else {
+                            onSelect(cat);
+                          }
+                        }}
+                        onLongPress={() => {
+                          void Haptics.impactAsync(
+                            Haptics.ImpactFeedbackStyle.Light
+                          );
+                          setEditMode(true);
+                          setFocusedEditId(cat.id);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={cat.name}
+                        style={({ pressed }) => [
+                          styles.squareTile,
+                          isSelected && {
+                            borderColor: tileColor,
+                            backgroundColor: withHexAlpha(tileColor, 0.16),
+                          },
+                          isFocused && styles.squareTileFocused,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <CategoryBadge
+                          emoji={cat.emoji}
+                          color={tileColor}
+                          size={48}
+                          emojiSize={26}
+                        />
+                        <Text
+                          numberOfLines={2}
+                          style={[
+                            styles.squareLabel,
+                            isSelected && { color: PlutoTheme.colors.textPrimary },
+                          ]}
+                        >
+                          {cat.name}
+                        </Text>
+                      </Pressable>
+
+                      {editMode ? (
+                        <Pressable
+                          onPress={() => handleDeleteCategory(cat.id)}
+                          hitSlop={6}
+                          accessibilityLabel={`Remove ${cat.name}`}
+                          style={styles.removeBadge}
+                        >
+                          <X
+                            size={12}
+                            color={PlutoTheme.colors.textPrimary}
+                            strokeWidth={2.5}
+                          />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })}
+
+                {/* Trailing "+" Tile */}
+                <Pressable
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    setEditMode(false);
+                    setFocusedEditId(null);
+                    setActiveGroup('All');
+                    setSearchQuery('');
+                    setViewMode('presets');
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add category from presets or create new"
+                  style={({ pressed }) => [
+                    styles.addSquareTile,
+                    {
+                      width: tileWidth,
+                      height: tileHeight,
+                      borderColor: withHexAlpha(accentColor, 0.5),
+                      backgroundColor: withHexAlpha(accentColor, 0.06),
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Plus size={28} color={accentColor} strokeWidth={2} />
+                  <Text style={[styles.addSquareLabel, { color: accentColor }]}>
+                    Add more
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          );
+        }
+
+        if (viewMode === 'presets') {
+          return (
+            <ScrollView
+              style={styles.bodyScroll}
+              contentContainerStyle={styles.presetsContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              onScroll={onContentScroll}
+              scrollEventThrottle={16}
+            >
+              {renderSearchAndGroups(snapToFullScreen)}
+
+              <Text style={styles.presetsSubtitle}>
+                Tap any category to add or remove it from your {lowerType} grid.
+              </Text>
+
+              {filteredPresetGroups.map((group) => (
+                <View key={group.groupName} style={styles.presetGroup}>
+                  <Text style={styles.presetGroupLabel}>{group.groupName}</Text>
+                  <View style={styles.squareGrid}>
+                    {group.items.map((presetItem) => {
+                      const added = categories.some(
+                        (c) =>
+                          c.id === presetItem.id ||
+                          (c.type === presetItem.type &&
+                            c.name.toLowerCase() ===
+                              presetItem.name.toLowerCase())
+                      );
+                      return (
+                        <View
+                          key={presetItem.id}
+                          style={{ width: tileWidth, height: tileHeight }}
+                        >
+                          <Pressable
+                            onPress={() => handleTogglePreset(presetItem)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${added ? 'Remove' : 'Add'} ${presetItem.name}`}
+                            style={({ pressed }) => [
+                              styles.squareTile,
+                              added && {
+                                borderColor: presetItem.color,
+                                backgroundColor: withHexAlpha(
+                                  presetItem.color,
+                                  0.15
+                                ),
+                              },
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <CategoryBadge
+                              emoji={presetItem.emoji}
+                              color={presetItem.color}
+                              size={48}
+                              emojiSize={26}
+                            />
+                            <Text
+                              numberOfLines={2}
+                              style={styles.squareLabel}
+                            >
+                              {presetItem.name}
+                            </Text>
+                          </Pressable>
+
+                          {added ? (
+                            <View
+                              style={[
+                                styles.addedBadge,
+                                { backgroundColor: presetItem.color },
+                              ]}
+                              pointerEvents="none"
+                            >
+                              <Check
+                                size={11}
+                                color={PlutoTheme.colors.textOnGreen}
+                                strokeWidth={2.75}
+                              />
+                            </View>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          );
+        }
+
+        // Create / Edit Form
+        return (
+          <ScrollView
+            contentContainerStyle={styles.createBody}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            onScroll={onContentScroll}
+            scrollEventThrottle={16}
+          >
+            <View style={styles.previewRow}>
+              <CategoryBadge
+                emoji={formEmoji}
+                color={formColor}
+                size={64}
+                emojiSize={34}
+              />
+              <View style={styles.previewInputWrap}>
+                <Text style={styles.previewHint}>CATEGORY NAME</Text>
                 <TextInput
-                  value={search}
-                  onChangeText={setSearch}
-                  placeholder="Search categories"
-                  placeholderTextColor="#9A9A9A"
-                  style={styles.searchInput}
+                  value={formName}
+                  onChangeText={setFormName}
+                  placeholder="e.g. Street Food"
+                  placeholderTextColor="#7A7A80"
+                  style={styles.ruleInput}
                 />
               </View>
-              <Divider />
+            </View>
+            <Divider />
 
-              {/* Segmented Text Tabs */}
-              <View style={styles.tabsRow}>
-                {orderedTabs.map((tab) => {
-                  const active = tab === activeTab;
+            <View style={styles.iconSection}>
+              <Text style={styles.sectionCaps}>BADGE COLOR</Text>
+              <View style={styles.colorRow}>
+                {CATEGORY_COLOR_PALETTE.map((hex) => {
+                  const selected = formColor === hex;
                   return (
                     <Pressable
-                      key={tab}
+                      key={hex}
                       onPress={() => {
                         void Haptics.selectionAsync();
-                        setActiveTab(tab);
+                        setFormColor(hex);
                       }}
-                      style={[styles.tabBtn, active && styles.tabBtnActive]}
+                      style={[
+                        styles.colorSwatch,
+                        { backgroundColor: hex },
+                        selected && styles.colorSwatchSelected,
+                      ]}
                     >
-                      <Text
-                        style={[styles.tabText, active && styles.tabTextActive]}
-                      >
-                        {tab}
-                      </Text>
+                      {selected ? (
+                        <Check
+                          size={14}
+                          color={PlutoTheme.colors.textOnGreen}
+                          strokeWidth={3}
+                        />
+                      ) : null}
                     </Pressable>
                   );
                 })}
               </View>
-              <Divider />
+            </View>
 
-              {/* Category List */}
-              <ScrollView
-                style={styles.list}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                {filteredCategories.map((cat) => {
-                  const hasSubs = (cat.subCategories?.length ?? 0) > 0;
-                  const isExpanded =
-                    !!expandedIds[cat.id] || deferredSearch.trim().length > 0;
-                  const isSelected = selectedId === cat.id;
-
+            <View style={styles.iconSection}>
+              <Text style={styles.sectionCaps}>PICK EMOJI</Text>
+              <View style={styles.iconGrid}>
+                {CATEGORY_EMOJIS.map((emojiChar) => {
+                  const selected = formEmoji === emojiChar;
                   return (
-                    <View key={cat.id}>
-                      <View style={styles.catRow}>
-                        <Pressable
-                          onPress={() => {
-                            void Haptics.selectionAsync();
-                            onSelect(cat);
-                          }}
-                          style={styles.catMainPress}
-                        >
-                          <CategoryIcon
-                            name={cat.icon}
-                            size={18}
-                            color={
-                              isSelected
-                                ? PlutoTheme.colors.green
-                                : PlutoTheme.colors.textPrimary
-                            }
-                          />
-                          <Text
-                            style={[
-                              styles.catName,
-                              isSelected && styles.catNameSelected,
-                            ]}
-                          >
-                            {cat.name}
-                          </Text>
-                        </Pressable>
-
-                        {hasSubs ? (
-                          <Pressable
-                            onPress={() => toggleExpand(cat.id)}
-                            accessibilityLabel={`Expand ${cat.name}`}
-                            style={styles.expandBtn}
-                          >
-                            {isExpanded ? (
-                              <ChevronDown
-                                size={18}
-                                color="#9A9A9A"
-                                strokeWidth={1.75}
-                              />
-                            ) : (
-                              <ChevronRight
-                                size={18}
-                                color="#9A9A9A"
-                                strokeWidth={1.75}
-                              />
-                            )}
-                          </Pressable>
-                        ) : null}
-                      </View>
-                      <Divider />
-
-                      {hasSubs && isExpanded
-                        ? cat.subCategories!.map((sub) => {
-                            const subSelected = selectedId === sub.id;
-                            return (
-                              <View key={sub.id}>
-                                <Pressable
-                                  onPress={() => {
-                                    void Haptics.selectionAsync();
-                                    onSelect(sub);
-                                  }}
-                                  style={styles.subRow}
-                                >
-                                  <CategoryIcon
-                                    name={sub.icon}
-                                    size={16}
-                                    color={
-                                      subSelected
-                                        ? PlutoTheme.colors.green
-                                        : '#9A9A9A'
-                                    }
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.subName,
-                                      subSelected && styles.catNameSelected,
-                                    ]}
-                                  >
-                                    {sub.name}
-                                  </Text>
-                                </Pressable>
-                                <Divider />
-                              </View>
-                            );
-                          })
-                        : null}
-                    </View>
+                    <Pressable
+                      key={emojiChar}
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        setFormEmoji(emojiChar);
+                      }}
+                      style={[
+                        styles.iconCell,
+                        selected && {
+                          borderColor: formColor,
+                          backgroundColor: withHexAlpha(formColor, 0.18),
+                        },
+                      ]}
+                    >
+                      <Text style={styles.emojiOption}>{emojiChar}</Text>
+                    </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
+            </View>
 
-              <Divider />
-              <Pressable
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  setNewType(activeTab);
-                  setCreating(true);
-                }}
-                style={({ pressed }) => [
-                  styles.createRow,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Plus
-                  size={18}
-                  color={PlutoTheme.colors.green}
-                  strokeWidth={2}
-                />
-                <Text style={styles.createText}>Create category</Text>
-              </Pressable>
-            </>
-          ) : (
-            <ScrollView
-              contentContainerStyle={styles.createBody}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
+            <Pressable
+              onPress={handleSaveForm}
+              disabled={!formName.trim()}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: formColor },
+                !formName.trim() && styles.saveBtnDisabled,
+              ]}
             >
-              {/* Name */}
-              <View style={styles.ruleRow}>
-                <Text style={styles.ruleLabel}>Name</Text>
-                <TextInput
-                  value={newName}
-                  onChangeText={setNewName}
-                  placeholder="Category name"
-                  placeholderTextColor="#9A9A9A"
-                  style={styles.ruleInput}
-                />
-              </View>
-              <Divider />
-
-              {/* Type */}
-              <View style={styles.ruleRow}>
-                <Text style={styles.ruleLabel}>Type</Text>
-                <View style={styles.inlineChoices}>
-                  {BASE_TYPES.map((t) => {
-                    const active = newType === t;
-                    return (
-                      <Pressable
-                        key={t}
-                        onPress={() => {
-                          void Haptics.selectionAsync();
-                          setNewType(t);
-                          setParentId('');
-                        }}
-                        style={[styles.choiceBtn, active && styles.choiceActive]}
-                      >
-                        <Text
-                          style={[
-                            styles.choiceText,
-                            active && styles.choiceTextActive,
-                          ]}
-                        >
-                          {t}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-              <Divider />
-
-              {/* Main or Sub */}
-              <View style={styles.ruleRow}>
-                <Text style={styles.ruleLabel}>Level</Text>
-                <View style={styles.inlineChoices}>
-                  {[
-                    { label: 'Main category', val: false },
-                    { label: 'Sub-category', val: true },
-                  ].map((opt) => {
-                    const active = isSub === opt.val;
-                    return (
-                      <Pressable
-                        key={opt.label}
-                        onPress={() => {
-                          void Haptics.selectionAsync();
-                          setIsSub(opt.val);
-                        }}
-                        style={[styles.choiceBtn, active && styles.choiceActive]}
-                      >
-                        <Text
-                          style={[
-                            styles.choiceText,
-                            active && styles.choiceTextActive,
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-              <Divider />
-
-              {/* Parent Picker if Sub-category */}
-              {isSub ? (
-                <>
-                  <View style={styles.parentBlock}>
-                    <Text style={styles.ruleLabel}>Parent</Text>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.parentScroll}
-                    >
-                      {parentCandidates.map((p) => {
-                        const active = p.id === parentId;
-                        return (
-                          <Pressable
-                            key={p.id}
-                            onPress={() => {
-                              void Haptics.selectionAsync();
-                              setParentId(p.id);
-                            }}
-                            style={[
-                              styles.choiceBtn,
-                              active && styles.choiceActive,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.choiceText,
-                                active && styles.choiceTextActive,
-                              ]}
-                            >
-                              {p.name}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </ScrollView>
-                  </View>
-                  <Divider />
-                </>
-              ) : null}
-
-              {/* 24-Icon Grid (5 columns) */}
-              <View style={styles.iconSection}>
-                <Text style={styles.ruleLabel}>Icon</Text>
-                <View style={styles.iconGrid}>
-                  {CATEGORY_ICONS.map((iconName) => {
-                    const selected = newIcon === iconName;
-                    return (
-                      <Pressable
-                        key={iconName}
-                        onPress={() => {
-                          void Haptics.selectionAsync();
-                          setNewIcon(iconName);
-                        }}
-                        style={[
-                          styles.iconCell,
-                          selected && styles.iconCellSelected,
-                        ]}
-                      >
-                        <CategoryIcon
-                          name={iconName}
-                          size={20}
-                          color={
-                            selected
-                              ? PlutoTheme.colors.green
-                              : PlutoTheme.colors.textPrimary
-                          }
-                        />
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <Pressable
-                onPress={handleSaveNew}
-                disabled={!newName.trim()}
-                style={[
-                  styles.saveBtn,
-                  !newName.trim() && styles.saveBtnDisabled,
-                ]}
-              >
-                <Text style={styles.saveBtnText}>Save category</Text>
-              </Pressable>
-            </ScrollView>
-          )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+              <Text style={[styles.saveBtnText, { color: PlutoTheme.colors.textOnGreen }]}>
+                {editingItemId ? 'Save changes' : 'Save category'}
+              </Text>
+            </Pressable>
+          </ScrollView>
+        );
+      }}
+    </ExpandableSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  scrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-  },
-  sheet: {
-    backgroundColor: '#161618',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    borderTopWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    height: '82%',
-  },
   header: {
-    height: 56,
+    height: 54,
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
   },
   backBtn: {
     width: 44,
@@ -555,168 +923,293 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerTitle: {
+    flex: 1,
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 16,
+    fontSize: 17,
     color: PlutoTheme.colors.textPrimary,
+    marginLeft: 4,
   },
-  searchWrap: {
-    height: 48,
+  headerActionBtn: {
+    minWidth: 48,
+    height: 36,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  headerActionText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 14,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  headerSpacer: {
+    width: 48,
+  },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    gap: 8,
     paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  modePill: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modePillText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 13,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  bodyScroll: {
+    flex: 1,
+  },
+  filterHeader: {
+    gap: 10,
+    marginBottom: 14,
+  },
+  searchBar: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#080808',
+    gap: 8,
   },
   searchInput: {
     flex: 1,
     fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 15,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  tabsRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-  },
-  tabBtn: {
-    paddingVertical: 12,
-    paddingRight: 20,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  tabBtnActive: {
-    borderBottomColor: PlutoTheme.colors.green,
-  },
-  tabText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
     fontSize: 14,
-    color: '#9A9A9A',
-  },
-  tabTextActive: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    color: PlutoTheme.colors.green,
-  },
-  list: {
-    flex: 1,
-  },
-  catRow: {
-    minHeight: 48,
-    paddingLeft: 16,
-    paddingRight: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  catMainPress: {
-    flex: 1,
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  catName: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 15,
     color: PlutoTheme.colors.textPrimary,
+    paddingVertical: 0,
   },
-  catNameSelected: {
-    color: PlutoTheme.colors.green,
+  groupChipsRow: {
+    gap: 8,
+    paddingRight: 8,
   },
-  expandBtn: {
-    width: 44,
-    height: 44,
+  groupChip: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  subRow: {
-    minHeight: 44,
-    paddingLeft: 48,
-    paddingRight: 16,
+  groupChipText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 12,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  gridScrollContent: {
+    padding: GRID_HORIZONTAL_PADDING,
+    paddingBottom: 28,
+  },
+  squareGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: GRID_GAP,
+  },
+  squareTile: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  squareTileFocused: {
+    borderColor: '#60A5FA',
+    backgroundColor: 'rgba(96, 165, 250, 0.12)',
+  },
+  squareLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 13,
+    lineHeight: 16,
+    color: PlutoTheme.colors.textPrimary,
+    textAlign: 'center',
+  },
+  removeBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#262629',
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.glassBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addedBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addSquareTile: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  addSquareLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 13,
+  },
+  editDock: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#121214',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    minHeight: 56,
   },
-  subName: {
+  editHint: {
+    flex: 1,
     fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 14,
+    fontSize: 13,
+    color: PlutoTheme.colors.textSecondary,
+    textAlign: 'center',
+  },
+  dockBtn: {
+    width: 44,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dockBtnDisabled: {
+    opacity: 0.35,
+  },
+  dockBtnWide: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: '#0E0E10',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  dockBtnText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 13,
     color: PlutoTheme.colors.textPrimary,
   },
-  createRow: {
-    minHeight: 54,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
+  dockDeleteBtn: {
+    borderColor: 'rgba(255, 77, 77, 0.35)',
+  },
+  dockDeleteText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 13,
+    color: PlutoTheme.colors.red,
+  },
+  presetsContent: {
+    padding: GRID_HORIZONTAL_PADDING,
+    gap: 16,
+    paddingBottom: 28,
+  },
+  presetsSubtitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 13,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  presetGroup: {
     gap: 10,
   },
-  createText: {
+  presetGroupLabel: {
+    ...PlutoTheme.typography.sectionLabel,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  presetsFooter: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  donePresetsBtn: {
+    height: 48,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  donePresetsBtnText: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
     fontSize: 15,
-    color: PlutoTheme.colors.green,
-  },
-  pressed: {
-    opacity: 0.7,
   },
   createBody: {
     paddingHorizontal: 16,
-    paddingBottom: 32,
+    paddingTop: 16,
+    paddingBottom: 28,
   },
-  ruleRow: {
-    minHeight: 52,
+  previewRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 6,
+    gap: 14,
+    paddingBottom: 16,
   },
-  ruleLabel: {
-    width: 104,
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 13,
-    color: '#9A9A9A',
+  previewInputWrap: {
+    flex: 1,
+    gap: 4,
+  },
+  previewHint: {
+    ...PlutoTheme.typography.sectionLabel,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    color: PlutoTheme.colors.textSecondary,
   },
   ruleInput: {
-    flex: 1,
-    minHeight: 44,
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 15,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 18,
     color: PlutoTheme.colors.textPrimary,
-  },
-  inlineChoices: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  choiceBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    backgroundColor: '#080808',
-  },
-  choiceActive: {
-    borderColor: PlutoTheme.colors.green,
-  },
-  choiceText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 12,
-    color: '#9A9A9A',
-  },
-  choiceTextActive: {
-    color: PlutoTheme.colors.green,
-  },
-  parentBlock: {
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  parentScroll: {
-    gap: 6,
+    paddingVertical: 4,
   },
   iconSection: {
-    paddingTop: 14,
-    gap: 12,
+    paddingTop: 18,
+    gap: 10,
+  },
+  sectionCaps: {
+    ...PlutoTheme.typography.sectionLabel,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  colorRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  colorSwatch: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colorSwatchSelected: {
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   iconGrid: {
     flexDirection: 'row',
@@ -724,24 +1217,22 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconCell: {
-    width: '18%',
-    aspectRatio: 1,
-    minHeight: 44,
-    borderRadius: 6,
+    width: 52,
+    height: 52,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.10)',
-    backgroundColor: '#080808',
+    backgroundColor: '#0E0E10',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCellSelected: {
-    borderColor: PlutoTheme.colors.green,
+  emojiOption: {
+    fontSize: 26,
   },
   saveBtn: {
-    marginTop: 20,
-    height: 52,
-    borderRadius: 6,
-    backgroundColor: PlutoTheme.colors.green,
+    height: 50,
+    marginTop: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -749,8 +1240,10 @@ const styles = StyleSheet.create({
     opacity: 0.35,
   },
   saveBtnText: {
-    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
     fontSize: 15,
-    color: PlutoTheme.colors.textOnGreen,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

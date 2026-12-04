@@ -16,7 +16,8 @@
         "backgroundColor": "#080808",
         "foregroundImage": "./assets/images/pluto-logo.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "abhiram27.pluto"
     },
     "web": {
       "output": "server",
@@ -31,11 +32,22 @@
           "image": "./assets/images/pluto-logo.png",
           "imageWidth": 120
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "cd8b6fb9-c78a-4252-9c4d-6cbf0f38e71f"
+      }
     }
   }
 }

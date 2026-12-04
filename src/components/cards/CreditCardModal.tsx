@@ -16,6 +16,7 @@ import {
 import { getLimitLeftColor } from '@/data/mockCreditCards';
 import { formatINR } from '@/theme/tokens';
 import type { CardNetwork, CreditCardItem } from '@/types/finance';
+import { clampDay } from '@/utils/ledger';
 
 const CARD_NAME_MAX = 20;
 const NETWORKS: readonly CardNetwork[] = ['Visa', 'Mastercard', 'RuPay', 'Amex'];
@@ -29,12 +30,6 @@ interface CreditCardModalProps {
   onCreate: (input: CreditCardInput) => void;
   onUpdate: (id: string, input: CreditCardInput) => void;
   onDelete: (id: string) => void;
-}
-
-function clampDay(raw: string, fallback: number): number {
-  const num = parseInt(raw.replace(/[^0-9]/g, ''), 10);
-  if (Number.isNaN(num) || num < 1) return fallback;
-  return Math.min(31, num);
 }
 
 export function CreditCardModal({

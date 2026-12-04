@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 
+import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import {
   HeroAmountInput,
   parseRuledAmount,
@@ -13,6 +14,7 @@ import {
 import { useAccounts } from '@/hooks/useAccounts';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { LoanItem } from '@/types/finance';
+import { getTodayDate, toDateKey } from '@/utils/ledger';
 
 interface PayInstallmentModalProps {
   visible: boolean;
@@ -22,6 +24,8 @@ interface PayInstallmentModalProps {
     loanId: string;
     amount: number;
     accountId?: string;
+    dateKey?: string;
+    note?: string;
   }) => void;
 }
 
@@ -41,9 +45,7 @@ export function PayInstallmentModal({
   const [selectedLoanName, setSelectedLoanName] = useState<string>('');
   const [amountText, setAmountText] = useState('');
   const [accountName, setAccountName] = useState<string>('');
-  const [payDate, setPayDate] = useState<Date | null>(
-    () => new Date(2026, 11, 4)
-  );
+  const [payDate, setPayDate] = useState<Date | null>(getTodayDate);
   const [error, setError] = useState('');
 
   const loanOptions = useMemo(
@@ -72,7 +74,7 @@ export function PayInstallmentModal({
     }
     const primaryAcc = accounts.find((a) => a.isPrimary) ?? accounts[0];
     setAccountName(primaryAcc?.name ?? 'No account');
-    setPayDate(new Date(2026, 11, 4));
+    setPayDate(getTodayDate());
     setError('');
   }, [visible, activeLoans, accounts]);
 
@@ -103,6 +105,8 @@ export function PayInstallmentModal({
       loanId: selectedLoan.id,
       amount: parsedAmount,
       accountId: chosenAccount?.id,
+      dateKey: payDate ? toDateKey(payDate) : undefined,
+      note: payDate ? `EMI paid ${formatCalendarDate(payDate)}` : undefined,
     });
     onClose();
   };

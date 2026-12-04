@@ -21,10 +21,6 @@ type ExpoTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
 >[0];
 
-interface BottomBarProps extends ExpoTabBarProps {
-  onAddPress?: (actionId: string) => void;
-}
-
 const TAB_CONFIG: Record<
   string,
   {
@@ -48,8 +44,7 @@ export function BottomBar({
   state,
   emitter,
   navigateToTab,
-  onAddPress,
-}: BottomBarProps) {
+}: ExpoTabBarProps) {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(insets.bottom, 8);
 
@@ -108,7 +103,7 @@ export function BottomBar({
 
         <View style={styles.centerSlot}>
           <View style={styles.raised}>
-            <AddButton onPress={onAddPress} />
+            <AddButton />
           </View>
         </View>
 
