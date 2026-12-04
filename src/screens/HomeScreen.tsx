@@ -4,10 +4,12 @@ import { AccountChip } from '@/components/home/AccountChip';
 import { CalendarCard } from '@/components/home/CalendarCard';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
-import { MOCK_ACCOUNTS, MOCK_DAY_ACTIVITIES } from '@/data/mockHome';
+import { useAccounts } from '@/hooks/useAccounts';
 import { PlutoTheme } from '@/theme/tokens';
 
 export function HomeScreen() {
+  const { accounts, dayActivities } = useAccounts();
+
   return (
     <ScreenContainer>
       <TopBar title="PLUTO" />
@@ -15,8 +17,8 @@ export function HomeScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        <AccountChip accounts={MOCK_ACCOUNTS} />
-        <CalendarCard activities={MOCK_DAY_ACTIVITIES} />
+        <AccountChip accounts={accounts} />
+        <CalendarCard activities={dayActivities} />
       </ScrollView>
     </ScreenContainer>
   );

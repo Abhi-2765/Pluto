@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -23,16 +23,11 @@ import {
   type PickerOption,
   SearchablePickerField,
 } from '@/components/ui/SearchablePickerField';
-import { MOCK_ACCOUNTS } from '@/data/mockHome';
+import { useAccounts } from '@/hooks/useAccounts';
 import { PlutoTheme } from '@/theme/tokens';
 import type { BudgetItem, BudgetRecurrence, GoalItem } from '@/types/finance';
 
-const SAVING_SOURCES: PickerOption[] = [
-  ...MOCK_ACCOUNTS.map((acc) => ({
-    id: `acc-${acc.id}`,
-    label: `${acc.name} · ${acc.kind}`,
-    group: 'ACCOUNT',
-  })),
+const INVESTMENT_SOURCES: PickerOption[] = [
   { id: 'inv-1', label: 'Parag Parikh Flexi Cap', group: 'INVESTMENT' },
   { id: 'inv-2', label: 'Nifty 50 Index · SIP', group: 'INVESTMENT' },
   { id: 'inv-3', label: 'ICICI RD · Auto-sweep', group: 'INVESTMENT' },
@@ -63,6 +58,19 @@ export function CreatePlanModal({
   onCreateBudget,
   onCreateGoal,
 }: CreatePlanModalProps) {
+  const { accounts } = useAccounts();
+  const savingSources = useMemo<PickerOption[]>(
+    () => [
+      ...accounts.map((acc) => ({
+        id: `acc-${acc.id}`,
+        label: `${acc.name} · ${acc.kind}`,
+        group: 'ACCOUNT',
+      })),
+      ...INVESTMENT_SOURCES,
+    ],
+    [accounts]
+  );
+
   const [type, setType] = useState<'budget' | 'goal'>(mode);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
@@ -269,7 +277,7 @@ export function CreatePlanModal({
                 <SearchablePickerField
                   label="SAVING WHERE"
                   value={whereSaving}
-                  options={SAVING_SOURCES}
+                  options={savingSources}
                   onChange={setWhereSaving}
                 />
               </>

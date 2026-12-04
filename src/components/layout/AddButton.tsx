@@ -7,8 +7,8 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  Calendar,
   CalendarPlus,
+  CheckCircle2,
   CreditCard,
   HandCoins,
   Landmark,
@@ -18,6 +18,7 @@ import {
   TrendingUp,
   User,
   UserPlus,
+  Users,
 } from 'lucide-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -47,7 +48,7 @@ const HOME_RADIAL_OPTIONS: RadialOption[] = [
   { id: '/bank-accounts', label: 'Accounts', color: '#14B8A6', Icon: Landmark },
   { id: '/credit-cards', label: 'Cards', color: PlutoTheme.colors.amber, Icon: CreditCard },
   { id: 'Expense', label: 'Expense', color: PlutoTheme.colors.red, Icon: ArrowDownLeft },
-  { id: '/loans', label: 'Loans', color: '#FF8080', Icon: Calendar },
+  { id: '/lending', label: 'Splits', color: '#A5B4FC', Icon: Users },
   { id: '/profile', label: 'Profile', color: PlutoTheme.colors.gold, Icon: User },
 ];
 
@@ -63,6 +64,36 @@ const TX_RADIAL_OPTIONS: RadialOption[] = [
 const PLAN_RADIAL_OPTIONS: RadialOption[] = [
   { id: 'budget', label: 'Budget', color: PlutoTheme.colors.green, Icon: PieChart },
   { id: 'goal', label: 'Goal', color: PlutoTheme.colors.gold, Icon: Target },
+];
+
+const LOANS_RADIAL_OPTIONS: RadialOption[] = [
+  {
+    id: 'pay-installment',
+    label: 'Pay EMI',
+    color: PlutoTheme.colors.green,
+    Icon: CheckCircle2,
+  },
+  {
+    id: 'add-loan',
+    label: 'New Loan',
+    color: PlutoTheme.colors.red,
+    Icon: CalendarPlus,
+  },
+];
+
+const LENDING_RADIAL_OPTIONS: RadialOption[] = [
+  {
+    id: 'group-split',
+    label: 'Group split',
+    color: '#A5B4FC',
+    Icon: Users,
+  },
+  {
+    id: 'individual-split',
+    label: 'Individual split',
+    color: '#6366F1',
+    Icon: UserPlus,
+  },
 ];
 
 interface ActionConfig {
@@ -137,10 +168,11 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
   },
   '/loans': {
     id: 'loan',
-    label: 'Add loan or EMI',
+    label: 'Loan actions',
     colors: ['#FF8080', '#FF4D4D', '#D93636'],
     glowColor: PlutoTheme.colors.red,
     iconColor: PlutoTheme.colors.textPrimary,
+    radialOptions: LOANS_RADIAL_OPTIONS,
     Icon: CalendarPlus,
   },
   '/lending': {
@@ -149,6 +181,7 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
     colors: ['#A5B4FC', '#6366F1', '#4338CA'],
     glowColor: '#6366F1',
     iconColor: PlutoTheme.colors.textPrimary,
+    radialOptions: LENDING_RADIAL_OPTIONS,
     Icon: UserPlus,
   },
 };

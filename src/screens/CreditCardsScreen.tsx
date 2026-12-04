@@ -1,30 +1,284 @@
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { CreditCard } from 'lucide-react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { CreditCardGlass } from '@/components/cards/CreditCardGlass';
+import {
+  type CreditCardInput,
+  CreditCardModal,
+} from '@/components/cards/CreditCardModal';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
+import { AmountText } from '@/components/ui/AmountText';
+import { Divider } from '@/components/ui/Divider';
+import { GlassCard } from '@/components/ui/GlassCard';
+import {
+  getLimitLeftColor,
+  MOCK_CREDIT_CARDS,
+} from '@/data/mockCreditCards';
+import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
+import type { CreditCardItem } from '@/types/finance';
 
 export function CreditCardsScreen() {
+  const [cards, setCards] = useState<CreditCardItem[]>(MOCK_CREDIT_CARDS);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingCard, setEditingCard] = useState<CreditCardItem | null>(null);
+
+  const { registerHandler } = useQuickAdd();
+
+  const openCreateModal = useCallback(() => {
+    setEditingCard(null);
+    setModalOpen(true);
+  }, []);
+
+  const openEditModal = useCallback((card: CreditCardItem) => {
+    void Haptics.selectionAsync();
+    setEditingCard(card);
+    setModalOpen(true);
+  }, []);
+
+  useEffect(() => {
+    return registerHandler('credit-card', openCreateModal);
+  }, [registerHandler, openCreateModal]);
+
+  const { totalOutstanding, totalLimit, totalLimitLeftPct, summaryColor } =
+    useMemo(() => {
+      const outstanding = cards.reduce((sum, c) => sum + c.outstanding, 0);
+      const limit = cards.reduce((sum, c) => sum + c.limit, 0);
+      const left = Math.max(0, limit - outstanding);
+      const leftPct = limit > 0 ? Math.max(0, Math.min(100, (left / limit) * 100)) : 100;
+      return {
+        totalOutstanding: outstanding,
+        totalLimit: limit,
+        totalLimitLeftPct: leftPct,
+        summaryColor: getLimitLeftColor(leftPct),
+      };
+    }, [cards]);
+
+  const handleCreate = (input: CreditCardInput) => {
+    setCards((prev) => [
+      {
+        id: `cc-${Date.now()}`,
+        last4: 'XXXX',
+        ...input,
+      },
+      ...prev,
+    ]);
+  };
+
+  const handleUpdate = (id: string, input: CreditCardInput) => {
+    setCards((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...input } : item))
+    );
+  };
+
+  const handleDelete = (id: string) => {
+    setCards((prev) => prev.filter((item) => item.id !== id));
+  };
+
   return (
     <ScreenContainer showFloatingAdd>
       <TopBar title="CREDIT CARDS" showBack />
-      <View style={styles.body}>
-        <Text style={styles.placeholder}>Credit cards — coming next</Text>
-      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Hero Summary Glass Card */}
+        <View style={styles.heroWrap}>
+          <Svg
+            width="100%"
+            height="100%"
+            style={styles.heroGlow}
+            pointerEvents="none"
+          >
+            <Defs>
+              <RadialGradient id="cardsHeroGlow" cx="28%" cy="35%" r="68%">
+                <Stop offset="0%" stopColor={summaryColor} stopOpacity="0.10" />
+                <Stop offset="100%" stopColor={summaryColor} stopOpacity="0" />
+              </RadialGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#cardsHeroGlow)" />
+          </Svg>
+
+          <GlassCard contentStyle={styles.heroCard}>
+            <Text style={styles.heroLabel}>TOTAL OUTSTANDING</Text>
+            <AmountText amount={totalOutstanding} style={styles.heroAmount} />
+
+            <Divider style={styles.heroDivider} />
+
+            <View style={styles.heroFooter}>
+              <View style={styles.limitWrap}>
+                <Text style={styles.limitLabel}>TOTAL LIMIT </Text>
+                <AmountText amount={totalLimit} style={styles.limitValue} />
+              </View>
+              <Text style={[styles.limitLeftPct, { color: summaryColor }]}>
+                {Math.round(totalLimitLeftPct)}% left
+              </Text>
+            </View>
+          </GlassCard>
+        </View>
+
+        {/* Glass Credit Cards Stack */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionLabel}>YOUR CARDS</Text>
+            {cards.length > 0 ? (
+              <Text style={styles.sectionHint}>TAP TO EDIT</Text>
+            ) : null}
+          </View>
+
+          {cards.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <CreditCard
+                size={20}
+                color={PlutoTheme.colors.textSecondary}
+                strokeWidth={1.75}
+              />
+              <Text style={styles.emptyTitle}>No credit cards yet</Text>
+              <Text style={styles.emptySubtitle}>
+                Tap the button below to add your first card.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.cardList}>
+              {cards.map((card) => (
+                <CreditCardGlass
+                  key={card.id}
+                  card={card}
+                  onPress={openEditModal}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      <CreditCardModal
+        visible={modalOpen}
+        card={editingCard}
+        onClose={() => setModalOpen(false)}
+        onCreate={handleCreate}
+        onUpdate={handleUpdate}
+        onDelete={handleDelete}
+      />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  body: {
-    flex: 1,
+  scrollContent: {
     paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    justifyContent: 'center',
-    alignItems: 'center',
+    paddingTop: PlutoTheme.spacing.md,
+    paddingBottom: 120,
+    gap: PlutoTheme.spacing.lg,
   },
-  placeholder: {
+  heroWrap: {
+    position: 'relative',
+  },
+  heroGlow: {
+    position: 'absolute',
+    top: -18,
+    left: -18,
+    right: -18,
+    bottom: -18,
+  },
+  heroCard: {
+    gap: PlutoTheme.spacing.xs,
+  },
+  heroLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
+    lineHeight: PlutoTheme.typography.sectionLabel.lineHeight,
+    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
+    color: PlutoTheme.colors.textSecondary,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  heroAmount: {
+    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontSize: PlutoTheme.typography.hero.fontSize,
+    lineHeight: PlutoTheme.typography.hero.lineHeight,
+    letterSpacing: PlutoTheme.typography.hero.letterSpacing,
+    color: PlutoTheme.colors.textPrimary,
+  },
+  heroDivider: {
+    marginTop: PlutoTheme.spacing.md,
+    marginBottom: PlutoTheme.spacing.sm,
+  },
+  heroFooter: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  limitWrap: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    flexShrink: 1,
+  },
+  limitLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: PlutoTheme.typography.secondary.fontSize,
+    lineHeight: PlutoTheme.typography.secondary.lineHeight,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  limitValue: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: PlutoTheme.typography.secondary.fontSize,
+    lineHeight: PlutoTheme.typography.secondary.lineHeight,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  limitLeftPct: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: PlutoTheme.typography.secondary.fontSize,
+    lineHeight: PlutoTheme.typography.secondary.lineHeight,
+    fontVariant: PlutoTheme.typography.amount.fontVariant,
+  },
+  section: {
+    gap: PlutoTheme.spacing.md,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
+    lineHeight: PlutoTheme.typography.sectionLabel.lineHeight,
+    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
+    color: PlutoTheme.colors.textSecondary,
+    textTransform: 'uppercase',
+  },
+  sectionHint: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
+    lineHeight: PlutoTheme.typography.sectionLabel.lineHeight,
+    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  cardList: {
+    gap: 16,
+  },
+  emptyBox: {
+    paddingVertical: PlutoTheme.spacing.xl,
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyTitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: PlutoTheme.typography.body.fontSize,
+    color: PlutoTheme.colors.textPrimary,
+    marginTop: 4,
+  },
+  emptySubtitle: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: PlutoTheme.typography.secondary.fontSize,
     color: PlutoTheme.colors.textSecondary,
+    textAlign: 'center',
   },
 });

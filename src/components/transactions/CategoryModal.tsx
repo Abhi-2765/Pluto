@@ -1,4 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -71,6 +76,7 @@ export function CategoryModal({
 
   const [activeTab, setActiveTab] = useState<CategoryType>(initialCatType);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [creating, setCreating] = useState(false);
 
@@ -91,7 +97,7 @@ export function CategoryModal({
   }, [visible, initialCatType]);
 
   const filteredCategories = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return categories
       .filter((c) => c.type === activeTab)
       .filter((c) => {
@@ -102,7 +108,7 @@ export function CategoryModal({
         );
         return matchMain || matchSub;
       });
-  }, [categories, activeTab, search]);
+  }, [categories, activeTab, deferredSearch]);
 
   const parentCandidates = useMemo(
     () => categories.filter((c) => c.type === newType),
@@ -225,7 +231,8 @@ export function CategoryModal({
               >
                 {filteredCategories.map((cat) => {
                   const hasSubs = (cat.subCategories?.length ?? 0) > 0;
-                  const isExpanded = !!expandedIds[cat.id] || search.trim().length > 0;
+                  const isExpanded =
+                    !!expandedIds[cat.id] || deferredSearch.trim().length > 0;
                   const isSelected = selectedId === cat.id;
 
                   return (

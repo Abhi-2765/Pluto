@@ -25,6 +25,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             tone: 'expense',
             icon: 'coffee',
             kind: 'expense',
+            accountId: 'hdfc',
           },
           {
             id: 'nov-2',
@@ -35,6 +36,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             showSign: true,
             icon: 'income',
             kind: 'income',
+            accountId: 'icici',
           },
         ],
       },
@@ -63,6 +65,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             tone: 'expense',
             icon: 'coffee',
             kind: 'expense',
+            accountId: 'hdfc',
           },
           {
             id: 'dec-2',
@@ -73,6 +76,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             icon: 'bag',
             badge: 'Split',
             kind: 'lending',
+            accountId: 'hdfc',
           },
           {
             id: 'dec-3',
@@ -82,6 +86,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             tone: 'transfer',
             icon: 'transfer',
             kind: 'transfer',
+            accountId: 'hdfc',
           },
         ],
       },
@@ -97,6 +102,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             showSign: true,
             icon: 'income',
             kind: 'income',
+            accountId: 'hdfc',
           },
           {
             id: 'dec-5',
@@ -106,6 +112,7 @@ export const MOCK_MONTH_TRANSACTIONS: MonthTransactions[] = [
             tone: 'expense',
             icon: 'fuel',
             kind: 'expense',
+            accountId: 'icici',
           },
         ],
       },

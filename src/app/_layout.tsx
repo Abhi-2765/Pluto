@@ -14,7 +14,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { MenuDrawer } from '@/components/layout/MenuDrawer';
+import { AccountsProvider } from '@/hooks/useAccounts';
 import { HideBalancesProvider } from '@/hooks/useHideBalances';
+import { InvestmentsProvider } from '@/hooks/useInvestments';
+import { LendingProvider } from '@/hooks/useLending';
 import { MenuDrawerProvider } from '@/hooks/useMenuDrawer';
 import { QuickAddProvider } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
@@ -59,20 +62,26 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <HideBalancesProvider>
-          <MenuDrawerProvider>
-            <QuickAddProvider>
-              <ThemeProvider value={PlutoNavigationTheme}>
-                <StatusBar style="light" />
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
-                  }}
-                />
-                <MenuDrawer />
-              </ThemeProvider>
-            </QuickAddProvider>
-          </MenuDrawerProvider>
+          <AccountsProvider>
+            <InvestmentsProvider>
+              <LendingProvider>
+                <MenuDrawerProvider>
+                  <QuickAddProvider>
+                    <ThemeProvider value={PlutoNavigationTheme}>
+                      <StatusBar style="light" />
+                      <Stack
+                        screenOptions={{
+                          headerShown: false,
+                          contentStyle: { backgroundColor: PlutoTheme.colors.canvas },
+                        }}
+                      />
+                      <MenuDrawer />
+                    </ThemeProvider>
+                  </QuickAddProvider>
+                </MenuDrawerProvider>
+              </LendingProvider>
+            </InvestmentsProvider>
+          </AccountsProvider>
         </HideBalancesProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

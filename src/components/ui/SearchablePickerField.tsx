@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -36,16 +36,17 @@ export function SearchablePickerField({
 }: SearchablePickerFieldProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
+  const deferredQuery = useDeferredValue(query);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (!q || q === value.toLowerCase()) return options;
     return options.filter(
       (opt) =>
         opt.label.toLowerCase().includes(q) ||
         opt.group.toLowerCase().includes(q)
     );
-  }, [options, query, value]);
+  }, [options, deferredQuery, value]);
 
   const handleSelect = (item: PickerOption) => {
     void Haptics.selectionAsync();

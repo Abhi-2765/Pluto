@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { ArrowLeft, Eye, EyeOff, Menu } from 'lucide-react-native';
+import { ArrowLeft, Eye, EyeOff, Menu, Search } from 'lucide-react-native';
 
 import { useHideBalances } from '@/hooks/useHideBalances';
 import { useMenuDrawer } from '@/hooks/useMenuDrawer';
@@ -11,12 +11,16 @@ interface TopBarProps {
   title?: string;
   showBack?: boolean;
   onMenuPress?: () => void;
+  onSearchPress?: () => void;
+  searchActive?: boolean;
 }
 
 export function TopBar({
   title = 'PLUTO',
   showBack = false,
   onMenuPress,
+  onSearchPress,
+  searchActive = false,
 }: TopBarProps) {
   const { hidden, toggleHidden } = useHideBalances();
   const { openMenu } = useMenuDrawer();
@@ -44,6 +48,25 @@ export function TopBar({
       </View>
 
       <View style={styles.actions}>
+        {onSearchPress ? (
+          <Pressable
+            onPress={onSearchPress}
+            accessibilityLabel="Search"
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+          >
+            <Search
+              size={20}
+              color={
+                searchActive
+                  ? PlutoTheme.colors.textPrimary
+                  : PlutoTheme.colors.textSecondary
+              }
+              strokeWidth={1.75}
+            />
+          </Pressable>
+        ) : null}
+
         <Pressable
           onPress={toggleHidden}
           accessibilityLabel={hidden ? 'Show balances' : 'Hide balances'}

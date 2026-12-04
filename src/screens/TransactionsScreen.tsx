@@ -8,7 +8,7 @@ import { MonthSummaryCard } from '@/components/transactions/MonthSummaryCard';
 import { SpendingPieCard } from '@/components/transactions/SpendingPieCard';
 import { Divider } from '@/components/ui/Divider';
 import { TransactionRow } from '@/components/ui/TransactionRow';
-import { MOCK_MONTH_TRANSACTIONS } from '@/data/mockTransactions';
+import { useAccounts } from '@/hooks/useAccounts';
 import { PlutoTheme } from '@/theme/tokens';
 import type { LedgerFilterOption, TransactionKind } from '@/types/finance';
 
@@ -23,10 +23,11 @@ const FILTER_TO_KIND: Record<
 };
 
 export function TransactionsScreen() {
+  const { monthTransactions } = useAccounts();
   const [monthIdx, setMonthIdx] = useState(1); // December 2026
   const [filter, setFilter] = useState<LedgerFilterOption>('All');
 
-  const currentMonth = MOCK_MONTH_TRANSACTIONS[monthIdx];
+  const currentMonth = monthTransactions[monthIdx];
 
   const filteredGroups = useMemo(() => {
     if (filter === 'All') return currentMonth.groups;
@@ -51,11 +52,11 @@ export function TransactionsScreen() {
           spent={currentMonth.spent}
           income={currentMonth.income}
           canPrev={monthIdx > 0}
-          canNext={monthIdx < MOCK_MONTH_TRANSACTIONS.length - 1}
+          canNext={monthIdx < monthTransactions.length - 1}
           onPrev={() => setMonthIdx((i) => Math.max(0, i - 1))}
           onNext={() =>
             setMonthIdx((i) =>
-              Math.min(MOCK_MONTH_TRANSACTIONS.length - 1, i + 1)
+              Math.min(monthTransactions.length - 1, i + 1)
             )
           }
         />
