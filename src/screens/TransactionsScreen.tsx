@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { X } from 'lucide-react-native';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
@@ -161,7 +161,18 @@ export function TransactionsScreen() {
               <Text style={styles.groupLabel}>{group.label}</Text>
               {group.items.map((item) => (
                 <View key={item.id}>
-                  <TransactionRow item={item} />
+                  <Pressable
+                    onPress={() =>
+                      router.push(
+                        `/transaction/${encodeURIComponent(item.id)}`
+                      )
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`View ${item.title}`}
+                    style={({ pressed }) => pressed && styles.rowPressed}
+                  >
+                    <TransactionRow item={item} />
+                  </Pressable>
                   <Divider />
                 </View>
               ))}
@@ -215,5 +226,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: PlutoTheme.colors.textSecondary,
     marginBottom: 4,
+  },
+  rowPressed: {
+    opacity: 0.72,
   },
 });

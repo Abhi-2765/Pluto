@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_meta (
@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS bank_accounts (
   kind        TEXT    NOT NULL DEFAULT 'Saving',
   is_primary  INTEGER NOT NULL DEFAULT 0 CHECK(is_primary IN (0, 1)),
   balance     INTEGER NOT NULL DEFAULT 0,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL

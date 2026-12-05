@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import {
   PlusJakartaSans_400Regular,
   PlusJakartaSans_500Medium,
@@ -20,6 +21,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { MenuDrawer } from '@/components/layout/MenuDrawer';
+import { PinLockOverlay } from '@/components/security/PinLockOverlay';
 import { AccountsProvider } from '@/hooks/useAccounts';
 import { CreditCardsProvider } from '@/hooks/useCreditCards';
 import { HideBalancesProvider } from '@/hooks/useHideBalances';
@@ -47,9 +49,23 @@ const PlutoNavigationTheme = {
 };
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, isReady } = useUser();
+  const { user, isReady, lockApp } = useUser();
   const segments = useSegments();
   const router = useRouter();
+  const appStateRef = useRef(AppState.currentState);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (
+        appStateRef.current === 'active' &&
+        (nextState === 'background' || nextState === 'inactive')
+      ) {
+        lockApp();
+      }
+      appStateRef.current = nextState;
+    });
+    return () => sub.remove();
+  }, [lockApp]);
 
   useEffect(() => {
     if (!isReady) return;
@@ -121,6 +137,7 @@ export default function RootLayout() {
                                   }}
                                 />
                                 <MenuDrawer />
+                                <PinLockOverlay />
                               </AuthGate>
                             </ThemeProvider>
                           </QuickAddProvider>

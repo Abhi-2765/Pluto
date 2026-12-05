@@ -1,10 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronRight } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { HoldingTxModal } from '@/components/invest/HoldingTxModal';
 import {
   type InvestmentInput,
   InvestModal,
@@ -23,19 +31,41 @@ import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
 export function InvestScreen() {
-  const { investments, createHolding, updateHolding, deleteHolding } =
-    useInvestments();
+  const {
+    investments,
+    createHolding,
+    updateHolding,
+    deleteHolding,
+    addHoldingTransaction,
+  } = useInvestments();
   const { registerHandler } = useQuickAdd();
 
   const [investModalOpen, setInvestModalOpen] = useState(false);
+  const [investModalIsSip, setInvestModalIsSip] = useState(false);
+  const [sellModalOpen, setSellModalOpen] = useState(false);
 
-  const openCreateModal = useCallback(() => {
-    setInvestModalOpen(true);
-  }, []);
+  const openQuickAction = useCallback(
+    (optionId?: string) => {
+      if (optionId === 'Sell') {
+        if (investments.length === 0) {
+          Alert.alert(
+            'No holdings yet',
+            'Add an investment holding first before logging a sell.'
+          );
+          return;
+        }
+        setSellModalOpen(true);
+        return;
+      }
+      setInvestModalIsSip(optionId === 'SIP');
+      setInvestModalOpen(true);
+    },
+    [investments.length]
+  );
 
   useEffect(() => {
-    return registerHandler('invest', openCreateModal);
-  }, [registerHandler, openCreateModal]);
+    return registerHandler('invest', openQuickAction);
+  }, [registerHandler, openQuickAction]);
 
   const { totalInvested, activeSipCount, nextSipLabel, categoryStats } =
     useMemo(() => {
@@ -58,7 +88,7 @@ export function InvestScreen() {
           pct,
           ratio,
         };
-      });
+      }).sort((a, b) => b.amount - a.amount || b.count - a.count);
 
       return {
         totalInvested: total,
@@ -173,12 +203,12 @@ export function InvestScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionLabel}>CATEGORIES</Text>
-            {investments.length > 0 ? (
+            {activeCategories.length > 0 ? (
               <Text style={styles.sectionHint}>TAP TO OPEN</Text>
             ) : null}
           </View>
 
-          {investments.length === 0 ? (
+          {activeCategories.length === 0 ? (
             <EmptyState
               emoji="📈"
               color={PlutoTheme.colors.gold}
@@ -187,7 +217,7 @@ export function InvestScreen() {
             />
           ) : (
             <View>
-            {categoryStats.map((cat) => {
+            {activeCategories.map((cat) => {
               const emojiMeta = INVESTMENT_CATEGORY_EMOJI[cat.category];
               return (
                 <View key={cat.category}>
@@ -250,12 +280,28 @@ export function InvestScreen() {
       <InvestModal
         visible={investModalOpen}
         holding={null}
+        initialIsSip={investModalIsSip}
         onClose={() => setInvestModalOpen(false)}
         onCreate={(input: InvestmentInput, accountId?: string) =>
           createHolding(input, accountId)
         }
         onUpdate={updateHolding}
         onDelete={deleteHolding}
+      />
+
+      <HoldingTxModal
+        visible={sellModalOpen}
+        transaction={null}
+        initialType="Sell"
+        holdings={investments}
+        onClose={() => setSellModalOpen(false)}
+        onCreate={(input, holdingId) => {
+          if (holdingId) {
+            addHoldingTransaction(holdingId, input);
+          }
+        }}
+        onUpdate={() => {}}
+        onDelete={() => {}}
       />
     </ScreenContainer>
   );

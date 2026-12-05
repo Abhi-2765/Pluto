@@ -43,7 +43,8 @@ export function DatePickerField({
   allowClear = false,
   layout = 'stacked',
 }: DatePickerFieldProps) {
-  const initial = value ?? getTodayDate();
+  const today = getTodayDate();
+  const initial = value ?? today;
   const [open, setOpen] = useState(false);
   const [year, setYear] = useState(initial.getFullYear());
   const [month, setMonth] = useState(initial.getMonth());
@@ -188,6 +189,11 @@ export function DatePickerField({
                       );
                     }
 
+                    const isToday =
+                      today.getFullYear() === year &&
+                      today.getMonth() === month &&
+                      today.getDate() === day;
+
                     const isSelected =
                       value !== null &&
                       value.getFullYear() === year &&
@@ -200,12 +206,14 @@ export function DatePickerField({
                         onPress={() => handleSelect(day)}
                         style={[
                           styles.dayCell,
+                          isToday && !isSelected && styles.dayCellToday,
                           isSelected && styles.dayCellSelected,
                         ]}
                       >
                         <Text
                           style={[
                             styles.dayText,
+                            isToday && !isSelected && styles.dayTextToday,
                             isSelected && styles.dayTextSelected,
                           ]}
                         >
@@ -405,6 +413,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  dayCellToday: {
+    borderColor: '#2A2A2E',
+  },
   dayCellSelected: {
     borderColor: PlutoTheme.colors.green,
     backgroundColor: '#161618',
@@ -414,6 +425,9 @@ const styles = StyleSheet.create({
     fontSize: PlutoTheme.typography.secondary.fontSize,
     fontVariant: PlutoTheme.typography.amount.fontVariant,
     color: PlutoTheme.colors.textSecondary,
+  },
+  dayTextToday: {
+    color: PlutoTheme.colors.textPrimary,
   },
   dayTextSelected: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,

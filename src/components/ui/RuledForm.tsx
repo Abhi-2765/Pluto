@@ -22,13 +22,25 @@ import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { PlutoTheme } from '@/theme/tokens';
 
 export function formatRuledDigits(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '');
-  return digits ? Number(digits).toLocaleString('en-IN') : '';
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  if (!cleaned) return '';
+
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx === -1) {
+    return Number(cleaned).toLocaleString('en-IN');
+  }
+
+  const intRaw = cleaned.slice(0, dotIdx);
+  const decRaw = cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
+  const intFormatted = intRaw ? Number(intRaw).toLocaleString('en-IN') : '0';
+  return `${intFormatted}.${decRaw}`;
 }
 
 export function parseRuledAmount(value: string): number {
-  const digits = value.replace(/[^0-9]/g, '');
-  return digits ? Number(digits) : 0;
+  const cleaned = value.replace(/[^0-9.]/g, '');
+  if (!cleaned) return 0;
+  const parsed = Number.parseFloat(cleaned);
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
 }
 
 interface RuledSheetProps {
@@ -169,7 +181,7 @@ export function HeroAmountInput({
                 ref={inputRef}
                 value={value}
                 onChangeText={(text) => onChangeText(formatRuledDigits(text))}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder=""
                 style={[
                   styles.amountInput,

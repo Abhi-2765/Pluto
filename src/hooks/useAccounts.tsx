@@ -16,6 +16,7 @@ import {
   listCategoriesDb,
   listTransactionsDb,
   removeTransactionBySourceDb,
+  reorderBankAccountsDb,
   syncCategoriesDb,
   updateBankAccountDb,
   upsertTransactionDb,
@@ -97,6 +98,7 @@ interface AccountsContextValue {
   createAccount: (input: AccountInput) => void;
   updateAccount: (id: string, input: AccountInput) => void;
   deleteAccount: (id: string) => void;
+  reorderAccounts: (orderedIds: string[]) => void;
   recordExpenseTransaction: (input: LedgerTransactionInput) => void;
   recordIncomeTransaction: (input: LedgerTransactionInput) => void;
   recordTransferTransaction: (input: TransferTransactionInput) => void;
@@ -112,6 +114,10 @@ interface AccountsContextValue {
 }
 
 const AccountsContext = createContext<AccountsContextValue | null>(null);
+
+function roundAmount(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 function emptyCurrentMonth(): MonthTransactions {
   return {
@@ -307,7 +313,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
           if (!delta) return acc;
           return {
             ...acc,
-            balance: Math.max(0, Math.round(acc.balance + delta)),
+            balance: Math.max(0, roundAmount(acc.balance + delta)),
           };
         })
       );
@@ -375,7 +381,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         skipBalanceUpdate,
       }: LedgerTransactionInput
     ) => {
-      const absAmount = Math.max(0, Math.round(amount));
+      const absAmount = Math.max(0, roundAmount(amount));
       if (!absAmount) return;
 
       const matchedAccount = accountId
@@ -450,7 +456,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
       categoryColor = '#2F6BFF',
       note,
     }: TransferTransactionInput) => {
-      const absAmount = Math.max(0, Math.round(amount));
+      const absAmount = Math.max(0, roundAmount(amount));
       if (!absAmount || fromAccountId === toAccountId) return;
 
       const fromAcc = accounts.find((a) => a.id === fromAccountId);
@@ -487,7 +493,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
       const nextName = sanitizeField(input.name, ACCOUNT_NAME_MAX);
       const nextKind =
         sanitizeField(input.kind, ACCOUNT_TYPE_MAX) || 'Saving';
-      const nextBalance = Math.max(0, Math.round(input.balance));
+      const nextBalance = Math.max(0, roundAmount(input.balance));
 
       if (!nextName) return;
 
@@ -518,11 +524,11 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
       const nextName = sanitizeField(input.name, ACCOUNT_NAME_MAX);
       const nextKind =
         sanitizeField(input.kind, ACCOUNT_TYPE_MAX) || 'Saving';
-      const nextBalance = Math.max(0, Math.round(input.balance));
+      const nextBalance = Math.max(0, roundAmount(input.balance));
 
       if (!nextName) return;
 
-      const delta = nextBalance - existing.balance;
+      const delta = roundAmount(nextBalance - existing.balance);
 
       setAccounts((prev) =>
         prev.map((acc) => {
@@ -578,6 +584,36 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
     [accounts, mapAllTransactions, user]
   );
 
+  const reorderAccounts = useCallback(
+    (orderedIds: string[]) => {
+      setAccounts((prev) => {
+        const byId = new Map(prev.map((acc) => [acc.id, acc]));
+        const reordered: BankAccount[] = [];
+        for (const id of orderedIds) {
+          const found = byId.get(id);
+          if (found) {
+            reordered.push(found);
+            byId.delete(id);
+          }
+        }
+        for (const remaining of byId.values()) {
+          reordered.push(remaining);
+        }
+        return reordered;
+      });
+
+      if (user) {
+        const numericIds = orderedIds
+          .filter((id) => /^\d+$/.test(id))
+          .map(Number);
+        if (numericIds.length > 0) {
+          void reorderBankAccountsDb(user.id, numericIds);
+        }
+      }
+    },
+    [user]
+  );
+
   return (
     <AccountsContext.Provider
       value={{
@@ -590,6 +626,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         createAccount,
         updateAccount,
         deleteAccount,
+        reorderAccounts,
         recordExpenseTransaction,
         recordIncomeTransaction,
         recordTransferTransaction,

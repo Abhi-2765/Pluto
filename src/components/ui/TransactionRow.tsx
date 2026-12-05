@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AmountText } from '@/components/ui/AmountText';
-import { CategoryBadge, withHexAlpha } from '@/components/ui/CategoryIcon';
+import { CategoryBadge } from '@/components/ui/CategoryIcon';
 import { SYSTEM_TX_META } from '@/data/mockCategories';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
@@ -35,13 +35,11 @@ export function TransactionRow({ item }: TransactionRowProps) {
   const resolvedEmoji = item.emoji ?? TONE_DEFAULT_EMOJI[item.tone];
   const accentColor = item.categoryColor ?? TONE_COLOR[item.tone];
 
-  const metaLine =
-    item.note &&
-    item.note.trim().length > 0 &&
-    !item.meta.toLowerCase().includes(item.note.trim().toLowerCase()) &&
-    item.title.toLowerCase() !== item.note.trim().toLowerCase()
-      ? `${item.meta} · ${item.note.trim()}`
-      : item.meta;
+  const subtitle = (
+    item.categoryName ??
+    item.meta.split(' · ')[0] ??
+    ''
+  ).trim();
 
   return (
     <View style={styles.row}>
@@ -56,29 +54,14 @@ export function TransactionRow({ item }: TransactionRowProps) {
         ) : null}
 
         <View style={styles.leftText}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title} numberOfLines={1}>
-              {item.title}
-            </Text>
-            {item.badge ? (
-              <View
-                style={[
-                  styles.badgePill,
-                  {
-                    backgroundColor: withHexAlpha(accentColor, 0.12),
-                    borderColor: withHexAlpha(accentColor, 0.25),
-                  },
-                ]}
-              >
-                <Text style={[styles.badgeText, { color: accentColor }]}>
-                  {item.badge}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={styles.meta} numberOfLines={1}>
-            {metaLine}
+          <Text style={styles.title} numberOfLines={1}>
+            {item.title}
           </Text>
+          {subtitle ? (
+            <Text style={styles.meta} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
         </View>
       </View>
 
@@ -111,30 +94,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   title: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
     fontSize: PlutoTheme.typography.body.fontSize,
     lineHeight: PlutoTheme.typography.body.lineHeight,
     letterSpacing: -0.16,
     color: PlutoTheme.colors.textPrimary,
-    flexShrink: 1,
-  },
-  badgePill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  badgeText: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 10,
-    lineHeight: 13,
   },
   meta: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,

@@ -1,3 +1,5 @@
+import * as Crypto from 'expo-crypto';
+
 import {
   getDb,
   seedDefaultCategoriesForUser,
@@ -149,4 +151,61 @@ export async function updateUserProfile(
       userId,
     ]
   );
+}
+
+/** Hashes a 4-digit PIN with a domain prefix using SHA-256. */
+export async function hashPin(pin: string): Promise<string> {
+  return Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    `pluto:pin:v1:${pin.trim()}`
+  );
+}
+
+export async function setUserPin(userId: number, pin: string): Promise<void> {
+  const db = await getDb();
+  const digest = await hashPin(pin);
+  await db.runAsync(
+    'UPDATE users SET pin_hash = ?, updated_at = ? WHERE id = ?;',
+    [digest, Date.now(), userId]
+  );
+}
+
+export async function verifyUserPin(
+  userId: number,
+  pin: string
+): Promise<boolean> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ pin_hash: string | null }>(
+    'SELECT pin_hash FROM users WHERE id = ? LIMIT 1;',
+    [userId]
+  );
+  if (!row?.pin_hash) return false;
+  const digest = await hashPin(pin);
+  return digest === row.pin_hash;
+}
+
+export async function getAppLockEnabled(userId: number): Promise<boolean> {
+  const val = await getAppMeta(`app_lock_${userId}`);
+  return val === '1';
+}
+
+export async function setAppLockEnabledDb(
+  userId: number,
+  enabled: boolean
+): Promise<void> {
+  await setAppMeta(`app_lock_${userId}`, enabled ? '1' : '0');
+}
+
+export async function getLastBackupAt(userId: number): Promise<number | null> {
+  const val = await getAppMeta(`last_backup_${userId}`);
+  if (!val) return null;
+  const parsed = Number(val);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export async function setLastBackupAt(
+  userId: number,
+  ts: number
+): Promise<void> {
+  await setAppMeta(`last_backup_${userId}`, String(ts));
 }

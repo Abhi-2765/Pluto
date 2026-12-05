@@ -132,9 +132,20 @@ export function mapTxTypeToCategoryType(txType: TxModalType): CategoryType {
   return txType;
 }
 
-/** Formats a JS Date into YYYY-MM-DD. */
+/** Formats a JS Date into local YYYY-MM-DD. */
 export function toDateKey(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+/** Parses a YYYY-MM-DD string into a local Date (avoiding UTC midnight shift). */
+export function parseDateKey(dateKey?: string): Date {
+  if (!dateKey) return getTodayDate();
+  const match = dateKey.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return getTodayDate();
+  const year = Number.parseInt(match[1], 10);
+  const month = Number.parseInt(match[2], 10) - 1;
+  const day = Number.parseInt(match[3], 10);
+  return new Date(year, month, day);
 }
 
 /** Parses labels like "04 Dec 2026", "02 Dec", "Today, 04 Dec" into YYYY-MM-DD. */
@@ -210,6 +221,9 @@ export function computeCategorySlices(
 
   for (const group of groups) {
     for (const tx of group.items) {
+      if (mode !== 'investment' && isLogOnlyInvestment(tx)) {
+        continue;
+      }
       let contribution = 0;
       if (mode === 'expense') {
         if (
@@ -259,7 +273,7 @@ export function computeCategorySlices(
   const sorted = Array.from(buckets.entries())
     .map(([label, data], idx) => ({
       label,
-      amount: Math.round(data.amount),
+      amount: Math.round(data.amount * 100) / 100,
       color: data.color ?? FALLBACK_CHART_COLORS[idx % FALLBACK_CHART_COLORS.length],
       emoji: data.emoji,
       rawPct: (data.amount / total) * 100,
@@ -326,13 +340,12 @@ export function upsertTxInMonths(
       )
     );
 
-    const isOutflow = tx.amount < 0;
-    const isInflow = tx.amount > 0 && tx.kind !== 'transfer';
+    const { spent: addSpent, income: addIncome } = dayDeltas(tx);
 
     return {
       ...month,
-      spent: month.spent + (isOutflow ? Math.abs(tx.amount) : 0),
-      income: month.income + (isInflow ? tx.amount : 0),
+      spent: month.spent + addSpent,
+      income: month.income + addIncome,
       categories: computeCategorySlices(nextGroups, 'expense'),
       groups: nextGroups,
     };
@@ -358,10 +371,9 @@ export function removeTxFromMonths(
         const remaining = group.items.filter((item) => {
           if (!matches(item)) return true;
           changed = true;
-          if (item.amount < 0) removedSpent += Math.abs(item.amount);
-          else if (item.amount > 0 && item.kind !== 'transfer') {
-            removedIncome += item.amount;
-          }
+          const d = dayDeltas(item);
+          removedSpent += d.spent;
+          removedIncome += d.income;
           return false;
         });
         return { ...group, items: remaining };
@@ -379,9 +391,21 @@ export function removeTxFromMonths(
   });
 }
 
+function isLogOnlyInvestment(tx: ActivityTransaction): boolean {
+  return (
+    (tx.kind === 'investment' || tx.tone === 'investment') && !tx.accountId
+  );
+}
+
 function dayDeltas(tx: ActivityTransaction) {
+  if (isLogOnlyInvestment(tx)) {
+    return { spent: 0, income: 0 };
+  }
   const spent = tx.amount < 0 ? Math.abs(tx.amount) : 0;
-  const income = tx.amount > 0 && tx.kind !== 'transfer' ? tx.amount : 0;
+  const income =
+    tx.amount > 0 && tx.kind !== 'transfer' && tx.kind !== 'investment'
+      ? tx.amount
+      : 0;
   return { spent, income };
 }
 

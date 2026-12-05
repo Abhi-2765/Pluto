@@ -112,6 +112,27 @@ const LENDING_RADIAL_OPTIONS: RadialOption[] = [
   },
 ];
 
+const INVEST_RADIAL_OPTIONS: RadialOption[] = [
+  { id: 'SIP', label: 'SIP', color: PlutoTheme.colors.blue, emoji: '🔁' },
+  { id: 'Buy', label: 'Buy', color: PlutoTheme.colors.gold, emoji: '📈' },
+  { id: 'Sell', label: 'Sell', color: PlutoTheme.colors.red, emoji: '💹' },
+];
+
+const CREDIT_CARD_RADIAL_OPTIONS: RadialOption[] = [
+  {
+    id: 'add-card',
+    label: 'Add Card',
+    color: PlutoTheme.colors.amber,
+    emoji: '💳',
+  },
+  {
+    id: 'pay-bill',
+    label: 'Pay Bill',
+    color: PlutoTheme.colors.green,
+    emoji: '✅',
+  },
+];
+
 interface ActionConfig {
   id: string;
   label: string;
@@ -151,10 +172,11 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
   '/index': HOME_ACTION,
   '/invest': {
     id: 'invest',
-    label: 'Add investment',
+    label: 'Investment actions',
     colors: ['#F7DF9C', '#E8C468', '#C49A38'],
     glowColor: PlutoTheme.colors.gold,
     iconColor: PlutoTheme.colors.textOnGreen,
+    radialOptions: INVEST_RADIAL_OPTIONS,
     Icon: TrendingUp,
   },
   '/plan': {
@@ -176,10 +198,11 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
   },
   '/credit-cards': {
     id: 'credit-card',
-    label: 'Add credit card',
+    label: 'Credit card actions',
     colors: ['#FCD34D', '#F5A623', '#D97706'],
     glowColor: PlutoTheme.colors.amber,
     iconColor: PlutoTheme.colors.textOnGreen,
+    radialOptions: CREDIT_CARD_RADIAL_OPTIONS,
     Icon: CreditCard,
   },
   '/loans': {

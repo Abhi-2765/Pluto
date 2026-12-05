@@ -112,7 +112,7 @@ export async function adjustCardOutstandingDb(
   const db = await getDb();
   await db.runAsync(
     `UPDATE credit_cards
-     SET outstanding = MAX(0, ROUND(outstanding + ?)), updated_at = ?
+     SET outstanding = MAX(0, ROUND(outstanding + ?, 2)), updated_at = ?
      WHERE id = ? AND user_id = ?;`,
     [delta, Date.now(), cardId, userId]
   );

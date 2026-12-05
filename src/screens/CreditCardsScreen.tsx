@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { CreditCard } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -69,9 +76,27 @@ export function CreditCardsScreen() {
     setPaySheetOpen(true);
   }, [cards, accounts]);
 
+  const handleQuickAction = useCallback(
+    (optionId?: string) => {
+      if (optionId === 'pay-bill') {
+        if (cards.length === 0) {
+          Alert.alert(
+            'No credit cards yet',
+            'Add a credit card first before paying a bill.'
+          );
+          return;
+        }
+        openPaySheet();
+        return;
+      }
+      openCreateModal();
+    },
+    [cards.length, openCreateModal, openPaySheet]
+  );
+
   useEffect(() => {
-    return registerHandler('credit-card', openCreateModal);
-  }, [registerHandler, openCreateModal]);
+    return registerHandler('credit-card', handleQuickAction);
+  }, [registerHandler, handleQuickAction]);
 
   const { totalOutstanding, totalLimit, totalLimitLeftPct, summaryColor } =
     useMemo(() => {

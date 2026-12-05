@@ -30,6 +30,7 @@ interface InvestModalProps {
   visible: boolean;
   holding: InvestmentItem | null;
   initialCategory?: InvestmentCategory;
+  initialIsSip?: boolean;
   onClose: () => void;
   onCreate: (input: InvestmentInput, accountId?: string) => void;
   onUpdate: (id: string, input: InvestmentInput) => void;
@@ -40,6 +41,7 @@ export function InvestModal({
   visible,
   holding,
   initialCategory,
+  initialIsSip = false,
   onClose,
   onCreate,
   onUpdate,
@@ -63,7 +65,9 @@ export function InvestModal({
   useEffect(() => {
     if (!visible) return;
     if (holding) {
-      setAmountText(holding.invested.toLocaleString('en-IN'));
+      setAmountText(
+        holding.invested.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+      );
       setName(holding.name.slice(0, NAME_MAX));
       setCategory(holding.category);
       setIsSip(Boolean(holding.isSip));
@@ -76,7 +80,7 @@ export function InvestModal({
       setAmountText('');
       setName('');
       setCategory(initialCategory ?? 'Mutual Funds');
-      setIsSip(false);
+      setIsSip(Boolean(initialIsSip));
       setSipAmountText('');
       setSipFrequency('Monthly');
       setLogTransaction(true);
@@ -85,7 +89,7 @@ export function InvestModal({
     setAccountName(primaryAcc?.name ?? 'No account');
     setError('');
     setConfirmDeleteOpen(false);
-  }, [visible, holding, initialCategory, accounts]);
+  }, [visible, holding, initialCategory, initialIsSip, accounts]);
 
   const parsedAmount = useMemo(() => parseRuledAmount(amountText), [amountText]);
   const parsedSipAmount = useMemo(
@@ -137,7 +141,13 @@ export function InvestModal({
   return (
     <RuledSheet
       visible={visible}
-      title={isEditing ? 'Edit investment' : 'Add investment'}
+      title={
+        isEditing
+          ? 'Edit investment'
+          : initialIsSip
+            ? 'Add SIP'
+            : 'Add investment'
+      }
       onClose={onClose}
       onRequestClose={() => {
         if (confirmDeleteOpen) {
@@ -214,10 +224,16 @@ export function InvestModal({
           <RuledInputRow
             label="SIP amount"
             value={sipAmountText}
-            onChangeText={(text) =>
-              setSipAmountText(text.replace(/[^0-9]/g, ''))
-            }
-            keyboardType="numeric"
+            onChangeText={(text) => {
+              const cleaned = text.replace(/[^0-9.]/g, '');
+              const parts = cleaned.split('.');
+              const normalized =
+                parts.length > 1
+                  ? `${parts[0]}.${parts.slice(1).join('').slice(0, 2)}`
+                  : cleaned;
+              setSipAmountText(normalized);
+            }}
+            keyboardType="decimal-pad"
             placeholder="₹ 10,000"
             tabular
           />

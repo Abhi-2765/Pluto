@@ -70,6 +70,19 @@ interface ParticipantRow {
   locked?: boolean;
 }
 
+function roundAmount(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function sanitizeDecimalInput(text: string): string {
+  const cleaned = text.replace(/[^0-9.]/g, '');
+  const dotIdx = cleaned.indexOf('.');
+  if (dotIdx === -1) return cleaned;
+  const whole = cleaned.slice(0, dotIdx);
+  const frac = cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
+  return `${whole}.${frac}`;
+}
+
 function computeEqualShares(
   total: number,
   selectedIds: string[]
@@ -79,11 +92,11 @@ function computeEqualShares(
     for (const id of selectedIds) result[id] = 0;
     return result;
   }
-  const roundedTotal = Math.round(total);
-  const base = Math.floor(roundedTotal / selectedIds.length);
-  const rem = roundedTotal - base * selectedIds.length;
+  const totalPaise = Math.round(total * 100);
+  const base = Math.floor(totalPaise / selectedIds.length);
+  const rem = totalPaise - base * selectedIds.length;
   selectedIds.forEach((id, index) => {
-    result[id] = base + (index < rem ? 1 : 0);
+    result[id] = (base + (index < rem ? 1 : 0)) / 100;
   });
   return result;
 }
@@ -232,7 +245,7 @@ export function AddSplitScreen() {
   const totalAmount = useMemo(() => {
     const cleaned = amountInput.replace(/[^0-9.]/g, '');
     const num = Number.parseFloat(cleaned);
-    return Number.isFinite(num) ? num : 0;
+    return Number.isFinite(num) ? roundAmount(num) : 0;
   }, [amountInput]);
 
   const equalShareMap = useMemo(
@@ -247,7 +260,7 @@ export function AddSplitScreen() {
       const parsed = Number.parseFloat(
         (customShares[id] ?? '').replace(/[^0-9.]/g, '')
       );
-      map[id] = Number.isFinite(parsed) ? Math.round(parsed) : 0;
+      map[id] = Number.isFinite(parsed) ? roundAmount(parsed) : 0;
     }
     return map;
   }, [splitMethod, equalShareMap, allSelectedIds, customShares]);
@@ -261,7 +274,7 @@ export function AddSplitScreen() {
     [allSelectedIds, shareByParticipant]
   );
 
-  const customDiff = Math.round(totalAmount - customAllocatedSum);
+  const customDiff = roundAmount(totalAmount - customAllocatedSum);
   const hasOtherParticipant = selectedParticipantIds.length > 0;
   const canSave =
     totalAmount > 0 &&
@@ -314,7 +327,7 @@ export function AddSplitScreen() {
   };
 
   const handleEditShare = (id: string, text: string) => {
-    const cleaned = text.replace(/[^0-9]/g, '');
+    const cleaned = sanitizeDecimalInput(text);
     if (splitMethod !== 'custom') {
       const seeded: Record<string, string> = {};
       for (const pid of allSelectedIds) {
@@ -371,7 +384,7 @@ export function AddSplitScreen() {
     if (splitKind === 'group' && activeGroup) {
       submitGroupSplit({
         groupId: activeGroup.id,
-        totalAmount: Math.round(totalAmount),
+        totalAmount: roundAmount(totalAmount),
         title,
         dateLabel: dateValue,
         paidBy,
@@ -392,7 +405,7 @@ export function AddSplitScreen() {
       });
     } else {
       submitIndividualSplit({
-        totalAmount: Math.round(totalAmount),
+        totalAmount: roundAmount(totalAmount),
         title,
         dateLabel: dateValue,
         paidBy,
@@ -453,7 +466,7 @@ export function AddSplitScreen() {
               <TextInput
                 value={amountInput}
                 onChangeText={(text) =>
-                  setAmountInput(text.replace(/[^0-9.]/g, ''))
+                  setAmountInput(sanitizeDecimalInput(text))
                 }
                 placeholder="0"
                 placeholderTextColor="rgba(255, 255, 255, 0.22)"
@@ -771,7 +784,7 @@ export function AddSplitScreen() {
                             onChangeText={(txt) =>
                               handleEditShare(person.id, txt)
                             }
-                            keyboardType="number-pad"
+                            keyboardType="decimal-pad"
                             selectTextOnFocus
                             style={styles.shareInput}
                             accessibilityLabel={`${person.name} share amount`}

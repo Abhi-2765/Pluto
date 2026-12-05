@@ -104,7 +104,7 @@ export function CreditCardsProvider({
 
   const addCardSpend = useCallback(
     (cardId: string | undefined, amount: number) => {
-      const absAmount = Math.max(0, Math.round(amount));
+      const absAmount = Math.max(0, Math.round(amount * 100) / 100);
       if (!absAmount || cards.length === 0) return;
       const targetId = cardId ?? cards[0].id;
       setCards((prev) =>
@@ -124,7 +124,7 @@ export function CreditCardsProvider({
   const payCardBill = useCallback(
     ({ cardId, amount, accountId, dateKey }: PayCardBillInput) => {
       const targetCard = cards.find((c) => c.id === cardId);
-      const absAmount = Math.max(0, Math.round(amount));
+      const absAmount = Math.max(0, Math.round(amount * 100) / 100);
       if (!targetCard || !absAmount) return;
 
       setCards((prev) =>

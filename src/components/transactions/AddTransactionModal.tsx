@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { FileText, Grid2x2, Paperclip, Plus } from 'lucide-react-native';
+import { FileText, Grid2x2, Paperclip, Plus, Trash2 } from 'lucide-react-native';
 
 import { CategoryModal } from '@/components/transactions/CategoryModal';
 import {
@@ -11,6 +11,7 @@ import {
 import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { Divider } from '@/components/ui/Divider';
 import {
+  formatRuledDigits,
   HeroAmountInput,
   parseRuledAmount,
   RuledDateRow,
@@ -31,14 +32,17 @@ import { useLending } from '@/hooks/useLending';
 import { usePlan } from '@/hooks/usePlan';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
+  ActivityTransaction,
   CategoryItem,
   InvestmentCategory,
+  TransactionKind,
+  TransactionTone,
   TxModalType,
 } from '@/types/finance';
 import {
   getTodayDate,
   mapTxTypeToCategoryType,
-  TODAY_DATE_KEY,
+  parseDateKey,
   toDateKey,
 } from '@/utils/ledger';
 
@@ -68,16 +72,47 @@ function mapCategoryToAvenue(catName?: string): InvestmentCategory {
   return 'Mutual Funds';
 }
 
+export function resolveTxModalType(tx: ActivityTransaction): TxModalType {
+  if (tx.kind === 'investment' || tx.tone === 'investment') {
+    return 'Investment';
+  }
+  if (tx.kind === 'transfer' || tx.tone === 'transfer') {
+    return 'Transfer';
+  }
+  if (tx.kind === 'lending') {
+    const badge = tx.badge?.toLowerCase() ?? '';
+    const cat = tx.categoryName?.toLowerCase() ?? '';
+    const meta = tx.meta.toLowerCase();
+    if (
+      badge === 'borrowed' ||
+      badge === 'you owe' ||
+      cat === 'borrowed' ||
+      meta.startsWith('borrowed')
+    ) {
+      return 'Borrowed';
+    }
+    return 'Lent';
+  }
+  if (tx.kind === 'income' || tx.tone === 'income') {
+    return 'Income';
+  }
+  return 'Expense';
+}
+
 interface AddTransactionModalProps {
   visible: boolean;
   initialType?: TxModalType;
+  editingTx?: ActivityTransaction | null;
   onClose: () => void;
+  onDeleted?: () => void;
 }
 
 export function AddTransactionModal({
   visible,
   initialType = 'Expense',
+  editingTx = null,
   onClose,
+  onDeleted,
 }: AddTransactionModalProps) {
   const {
     accounts,
@@ -86,6 +121,8 @@ export function AddTransactionModal({
     recordExpenseTransaction,
     recordIncomeTransaction,
     recordTransferTransaction,
+    upsertSyncedTransaction,
+    removeSyncedTransaction,
   } = useAccounts();
   const { investments, createHolding, addHoldingTransaction } = useInvestments();
   const { friends, addFriend, submitSplit } = useLending();
@@ -134,35 +171,138 @@ export function AddTransactionModal({
   );
 
   useEffect(() => {
-    if (visible) {
-      setTxType(initialType);
-      setCategory(null);
-      setTxDate(getTodayDate());
-      if (accounts.length > 0 && !accounts.some((a) => a.name === account)) {
-        setAccount(accounts[0].name);
+    if (!visible) return;
+
+    if (editingTx) {
+      const resolvedType = resolveTxModalType(editingTx);
+      const catType = mapTxTypeToCategoryType(resolvedType);
+      const matchedCat =
+        categories.find(
+          (c) =>
+            c.type === catType &&
+            ((editingTx.categoryId && c.id === editingTx.categoryId) ||
+              (editingTx.categoryName &&
+                c.name.toLowerCase() === editingTx.categoryName.toLowerCase()))
+        ) ??
+        (editingTx.categoryName
+          ? {
+              id: editingTx.categoryId ?? `tx-cat-${editingTx.id}`,
+              name: editingTx.categoryName,
+              emoji: editingTx.emoji ?? '💸',
+              color: editingTx.categoryColor ?? getCategoryAccentColor(resolvedType),
+              type: catType,
+            }
+          : null);
+
+      const metaParts = editingTx.meta.split(' · ');
+      const matchedAcc =
+        (editingTx.accountId
+          ? accounts.find((a) => a.id === editingTx.accountId)
+          : undefined) ??
+        accounts.find((a) =>
+          metaParts.some(
+            (part) => part.trim().toLowerCase() === a.name.toLowerCase()
+          )
+        );
+      const fromAccName = matchedAcc?.name ?? accounts[0]?.name ?? 'No account';
+
+      let toAccName = accounts[1]?.name ?? accounts[0]?.name ?? 'No account';
+      if (resolvedType === 'Transfer' && editingTx.title.includes(' → ')) {
+        const rhs = editingTx.title.split(' → ')[1]?.trim().toLowerCase();
+        const toMatch = accounts.find((a) => a.name.toLowerCase() === rhs);
+        if (toMatch) toAccName = toMatch.name;
       }
-      if (
-        accounts.length > 0 &&
-        !accounts.some((a) => a.name === toAccount)
-      ) {
-        setToAccount(accounts[1]?.name ?? accounts[0].name);
-      }
+
+      const matchedMethod = PAYMENT_METHODS.find((m) =>
+        editingTx.meta.toLowerCase().startsWith(m.toLowerCase())
+      );
+
+      setTxType(resolvedType);
+      setAmount(
+        formatRuledDigits(
+          String(Math.round(Math.abs(editingTx.amount) * 100) / 100)
+        )
+      );
+      setCategory(matchedCat);
+      setTxDate(parseDateKey(editingTx.dateKey));
+      setPaymentMethod(matchedMethod ?? 'UPI');
+      setAccount(fromAccName);
+      setToAccount(toAccName);
+      setBudget('None');
+      setSource(resolvedType === 'Income' ? editingTx.title : '');
+      setRepeats('Once');
+      setPerson(
+        resolvedType === 'Lent' || resolvedType === 'Borrowed'
+          ? (editingTx.title.split(' · ')[0] ?? editingTx.title)
+          : ''
+      );
+      setDueDate(null);
+      setAvenue(
+        resolvedType === 'Investment'
+          ? mapCategoryToAvenue(editingTx.categoryName)
+          : 'Mutual Funds'
+      );
+      setHoldingName(resolvedType === 'Investment' ? editingTx.title : '');
+      setIsSip(resolvedType === 'Investment' && editingTx.badge === 'SIP');
+      setNote(editingTx.note ?? '');
+      setReceipts([]);
+      return;
     }
-  }, [visible, initialType, accounts, account, toAccount]);
+
+    setTxType(initialType);
+    setAmount('');
+    setCategory(null);
+    setTxDate(getTodayDate());
+    setPaymentMethod('UPI');
+    setAccount(accounts[0]?.name ?? 'No account');
+    setToAccount(accounts[1]?.name ?? accounts[0]?.name ?? 'No account');
+    setBudget('None');
+    setSource('');
+    setRepeats('Once');
+    setPerson('');
+    setDueDate(null);
+    setAvenue('Mutual Funds');
+    setHoldingName('');
+    setIsSip(false);
+    setSipFrequency('Monthly');
+    setNote('');
+    setReceipts([]);
+    // Intentionally only re-initialize when modal opens or target tx changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, initialType, editingTx]);
+
+  useEffect(() => {
+    if (!visible || accounts.length === 0) return;
+    if (!accounts.some((a) => a.name === account)) {
+      setAccount(accounts[0].name);
+    }
+    if (!accounts.some((a) => a.name === toAccount)) {
+      setToAccount(accounts[1]?.name ?? accounts[0].name);
+    }
+  }, [visible, accounts, account, toAccount]);
 
   const numericAmount = parseRuledAmount(amount);
   const accentColor = category?.color ?? getCategoryAccentColor(txType);
 
   const canSave = useMemo(() => {
     if (!numericAmount || numericAmount <= 0) return false;
-    if (txType !== 'Transfer' && category === null) return false;
+    if (txType !== 'Transfer' && category === null && !editingTx) return false;
     if (txType === 'Income' && !source.trim()) return false;
     if ((txType === 'Lent' || txType === 'Borrowed') && !person.trim()) {
       return false;
     }
     if (txType === 'Transfer' && account === toAccount) return false;
     return true;
-  }, [numericAmount, txType, category, source, person, account, toAccount]);
+  }, [
+    numericAmount,
+    txType,
+    category,
+    editingTx,
+    source,
+    person,
+    account,
+    toAccount,
+  ]);
 
   const handleSelectCategory = (cat: CategoryItem) => {
     void Haptics.selectionAsync();
@@ -177,7 +317,7 @@ export function AddTransactionModal({
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
     const dateObj = txDate ?? getTodayDate();
-    const dateKey = txDate ? toDateKey(txDate) : TODAY_DATE_KEY;
+    const dateKey = toDateKey(dateObj);
     const dateLabel = formatCalendarDate(dateObj);
     const matchedAccount = accounts.find((a) => a.name === account);
     const trimmedNote = note.trim() || undefined;
@@ -191,6 +331,142 @@ export function AddTransactionModal({
       );
     }
     const finalNote = metaParts.length > 0 ? metaParts.join(' · ') : undefined;
+
+    if (editingTx) {
+      const toAcc = accounts.find((a) => a.name === toAccount);
+      const isIncome = txType === 'Income';
+      const isTransfer = txType === 'Transfer';
+      const isInvestment = txType === 'Investment';
+      const isLending = txType === 'Lent' || txType === 'Borrowed';
+
+      const nextKind: TransactionKind = isTransfer
+        ? 'transfer'
+        : isInvestment
+          ? 'investment'
+          : isLending
+            ? 'lending'
+            : isIncome
+              ? 'income'
+              : 'expense';
+
+      const nextTone: TransactionTone = isTransfer
+        ? 'transfer'
+        : isInvestment
+          ? 'investment'
+          : isIncome
+            ? 'income'
+            : isLending
+              ? editingTx.tone
+              : 'expense';
+
+      const nextTitle = isTransfer
+        ? `${matchedAccount?.name ?? account} → ${toAcc?.name ?? toAccount}`
+        : isIncome
+          ? source.trim() || category?.name || editingTx.title
+          : isInvestment
+            ? holdingName.trim() || category?.name || editingTx.title
+            : isLending
+              ? person.trim()
+                ? `${person.trim()} · ${trimmedNote || category?.name || txType}`
+                : editingTx.title
+              : trimmedNote || category?.name || editingTx.title;
+
+      const nextCategoryName = isTransfer
+        ? (category?.name ?? editingTx.categoryName ?? 'Self Transfer')
+        : isInvestment
+          ? (category?.name ?? avenue)
+          : (category?.name ?? editingTx.categoryName);
+
+      const nextMetaPrefix = isTransfer
+        ? (nextCategoryName ?? 'Self Transfer')
+        : isIncome
+          ? (nextCategoryName ?? 'Income')
+          : isInvestment
+            ? avenue
+            : isLending
+              ? txType
+              : paymentMethod;
+
+      const nextMeta = matchedAccount
+        ? `${nextMetaPrefix} · ${matchedAccount.name}`
+        : nextMetaPrefix;
+
+      const signedAmount = isTransfer
+        ? numericAmount
+        : isIncome
+          ? numericAmount
+          : isLending
+            ? editingTx.amount < 0
+              ? -numericAmount
+              : numericAmount
+            : -numericAmount;
+
+      const adjustments: { accountId: string; delta: number }[] = [];
+      if (editingTx.kind !== 'lending') {
+        if (editingTx.kind === 'transfer') {
+          if (editingTx.accountId) {
+            adjustments.push({
+              accountId: editingTx.accountId,
+              delta: Math.abs(editingTx.amount),
+            });
+          }
+          if (editingTx.title.includes(' → ')) {
+            const oldRhs = editingTx.title.split(' → ')[1]?.trim().toLowerCase();
+            const oldToAcc = accounts.find(
+              (a) => a.name.toLowerCase() === oldRhs
+            );
+            if (oldToAcc) {
+              adjustments.push({
+                accountId: oldToAcc.id,
+                delta: -Math.abs(editingTx.amount),
+              });
+            }
+          }
+        } else if (editingTx.accountId) {
+          adjustments.push({
+            accountId: editingTx.accountId,
+            delta: -editingTx.amount,
+          });
+        }
+
+        if (isTransfer && matchedAccount && toAcc) {
+          adjustments.push({ accountId: matchedAccount.id, delta: -numericAmount });
+          adjustments.push({ accountId: toAcc.id, delta: numericAmount });
+        } else if (matchedAccount) {
+          adjustments.push({ accountId: matchedAccount.id, delta: signedAmount });
+        }
+      }
+
+      upsertSyncedTransaction(
+        {
+          ...editingTx,
+          title: nextTitle,
+          meta: nextMeta,
+          amount: signedAmount,
+          tone: nextTone,
+          kind: nextKind,
+          showSign: isIncome || (isLending && signedAmount > 0),
+          emoji: category?.emoji ?? editingTx.emoji,
+          categoryId: category?.id ?? editingTx.categoryId,
+          categoryName: nextCategoryName,
+          categoryColor: category?.color ?? editingTx.categoryColor,
+          note: finalNote,
+          dateKey,
+          accountId: matchedAccount?.id,
+          badge: isInvestment
+            ? isSip
+              ? 'SIP'
+              : editingTx.badge === 'SIP'
+                ? undefined
+                : editingTx.badge
+            : editingTx.badge,
+        },
+        adjustments
+      );
+
+      onClose();
+      return;
+    }
 
     if (txType === 'Expense' && category) {
       recordExpenseTransaction({
@@ -300,6 +576,63 @@ export function AddTransactionModal({
     onClose();
   };
 
+  const handleDelete = () => {
+    if (!editingTx) return;
+    Alert.alert(
+      'Delete transaction',
+      `Remove "${editingTx.title}"? This will update your ledger and account balance.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void Haptics.notificationAsync(
+              Haptics.NotificationFeedbackType.Success
+            );
+            const adjustments: { accountId: string; delta: number }[] = [];
+            if (editingTx.kind !== 'lending') {
+              if (editingTx.kind === 'transfer') {
+                if (editingTx.accountId) {
+                  adjustments.push({
+                    accountId: editingTx.accountId,
+                    delta: Math.abs(editingTx.amount),
+                  });
+                }
+                if (editingTx.title.includes(' → ')) {
+                  const rhs = editingTx.title
+                    .split(' → ')[1]
+                    ?.trim()
+                    .toLowerCase();
+                  const toAcc = accounts.find(
+                    (a) => a.name.toLowerCase() === rhs
+                  );
+                  if (toAcc) {
+                    adjustments.push({
+                      accountId: toAcc.id,
+                      delta: -Math.abs(editingTx.amount),
+                    });
+                  }
+                }
+              } else if (editingTx.accountId) {
+                adjustments.push({
+                  accountId: editingTx.accountId,
+                  delta: -editingTx.amount,
+                });
+              }
+            }
+            removeSyncedTransaction(
+              editingTx.sourceRef ?? editingTx.id,
+              adjustments
+            );
+            onClose();
+            onDeleted?.();
+          },
+        },
+      ]
+    );
+  };
+
   const handleAttachReceipt = () => {
     void Haptics.selectionAsync();
     setReceipts((prev) => [...prev, `Receipt_${prev.length + 1}.jpg`]);
@@ -325,7 +658,11 @@ export function AddTransactionModal({
   return (
     <RuledSheet
       visible={visible}
-      title={`Add ${txType.toLowerCase()}`}
+      title={
+        editingTx
+          ? `Edit ${txType.toLowerCase()}`
+          : `Add ${txType.toLowerCase()}`
+      }
       onClose={onClose}
       expandable
       initialRatio={0.8}
@@ -628,10 +965,25 @@ export function AddTransactionModal({
       <Divider />
 
       <SheetSaveButton
-        label="Save transaction"
+        label={editingTx ? 'Update transaction' : 'Save transaction'}
         onPress={handleSave}
         disabled={!canSave}
       />
+
+      {editingTx ? (
+        <Pressable
+          onPress={handleDelete}
+          accessibilityRole="button"
+          accessibilityLabel="Delete transaction"
+          style={({ pressed }) => [
+            styles.deleteBtn,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Trash2 size={16} color={PlutoTheme.colors.red} strokeWidth={1.75} />
+          <Text style={styles.deleteBtnText}>Delete transaction</Text>
+        </Pressable>
+      ) : null}
     </RuledSheet>
   );
 }
@@ -728,6 +1080,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#080808',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  deleteBtn: {
+    minHeight: PlutoTheme.spacing.minTouchTarget,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 77, 77, 0.35)',
+    backgroundColor: 'rgba(255, 77, 77, 0.08)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  deleteBtnText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 14,
+    color: PlutoTheme.colors.red,
   },
   pressed: {
     opacity: 0.72,

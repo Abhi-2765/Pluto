@@ -78,7 +78,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   const recordBudgetSpend = useCallback(
     (budgetName: string, amount: number) => {
       if (!budgetName || budgetName === 'None' || amount <= 0) return;
-      const absAmount = Math.round(amount);
+      const absAmount = Math.round(amount * 100) / 100;
       const target = budgets.find((b) => b.name === budgetName);
       setBudgets((prev) =>
         prev.map((b) =>

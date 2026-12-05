@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 
@@ -52,26 +52,46 @@ export function CalendarCard({
   initialMonth,
   initialDay,
 }: CalendarCardProps) {
-  const today = getTodayDate();
+  const [today, setToday] = useState<Date>(getTodayDate);
   const todayYear = today.getFullYear();
   const todayMonth = today.getMonth();
   const todayDay = today.getDate();
   const todayKey = toDateKey(today);
+  const prevTodayKeyRef = useRef(todayKey);
 
   const [year, setYear] = useState(initialYear ?? todayYear);
   const [month, setMonth] = useState(initialMonth ?? todayMonth);
   const [selectedDay, setSelectedDay] = useState(initialDay ?? todayDay);
 
+  const selectedKey = `${year}-${pad2(month + 1)}-${pad2(selectedDay)}`;
+
+  useFocusEffect(
+    useCallback(() => {
+      const fresh = getTodayDate();
+      const freshKey = toDateKey(fresh);
+      setToday(fresh);
+      if (freshKey !== prevTodayKeyRef.current) {
+        if (selectedKey === prevTodayKeyRef.current) {
+          setYear(fresh.getFullYear());
+          setMonth(fresh.getMonth());
+          setSelectedDay(fresh.getDate());
+        }
+        prevTodayKeyRef.current = freshKey;
+      }
+    }, [selectedKey])
+  );
+
   const { rows } = useMemo(() => buildMonthGrid(year, month), [year, month]);
 
-  const selectedKey = `${year}-${pad2(month + 1)}-${pad2(selectedDay)}`;
   const activeData = activities[selectedKey];
   const spent = activeData ? -Math.abs(activeData.spent) : 0;
   const income = activeData ? Math.abs(activeData.income) : 0;
-  const items = activeData?.items.length ? activeData.items : EMPTY_ITEMS;
-  const hasActivity = Boolean(
-    activeData && (activeData.items.length > 0 || activeData.more.length > 0)
+  const allItems = useMemo(
+    () => (activeData ? [...activeData.items, ...activeData.more] : []),
+    [activeData]
   );
+  const items = allItems.length > 0 ? allItems.slice(0, 3) : EMPTY_ITEMS;
+  const hasActivity = allItems.length > 0;
 
   const canNextMonth =
     year < todayYear || (year === todayYear && month < todayMonth);

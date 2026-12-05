@@ -20,9 +20,73 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
   if (currentVersion < SCHEMA_VERSION) {
     await db.withExclusiveTransactionAsync(async (txn) => {
       await txn.execAsync(SCHEMA_SQL);
+      if (currentVersion > 0 && currentVersion < 3) {
+        const cols = await txn.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(bank_accounts);'
+        );
+        const hasSortOrder = cols.some((c) => c.name === 'sort_order');
+        if (!hasSortOrder) {
+          await txn.execAsync(
+            'ALTER TABLE bank_accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;'
+          );
+        }
+      }
       await txn.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
     });
   }
+
+  await portLogOnlyInvestmentTransactions(db);
+}
+
+async function portLogOnlyInvestmentTransactions(
+  db: SQLite.SQLiteDatabase
+): Promise<void> {
+  const doneRow = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = 'log_only_inv_ported_v1' LIMIT 1;"
+  );
+  if (doneRow?.value === '1') return;
+
+  const rows = await db.getAllAsync<{
+    id: number;
+    metadata_json: string | null;
+  }>(
+    `SELECT id, metadata_json
+     FROM transactions
+     WHERE account_id IS NULL
+       AND (source_type LIKE 'inv:%' OR kind = 'investment');`
+  );
+
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    for (const row of rows) {
+      let meta: Record<string, unknown> = {};
+      if (row.metadata_json) {
+        try {
+          meta = JSON.parse(row.metadata_json) as Record<string, unknown>;
+        } catch {
+          meta = {};
+        }
+      }
+      meta.tone = 'investment';
+      meta.showSign = false;
+      const existingMeta = typeof meta.meta === 'string' ? meta.meta : '';
+      if (!existingMeta.includes('Log only')) {
+        meta.meta = existingMeta ? `${existingMeta} · Log only` : 'Log only';
+      }
+      await txn.runAsync(
+        `UPDATE transactions
+         SET kind = 'investment',
+             direction = 'inflow',
+             amount = ABS(amount),
+             metadata_json = ?
+         WHERE id = ?;`,
+        [JSON.stringify(meta), row.id]
+      );
+    }
+
+    await txn.runAsync(
+      `INSERT OR REPLACE INTO app_meta (key, value) VALUES ('log_only_inv_ported_v1', '1');`
+    );
+  });
 }
 
 /** Seeds default categories for a newly registered user inside an active DB transaction. */

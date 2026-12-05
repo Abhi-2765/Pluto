@@ -62,12 +62,16 @@ interface InvestmentsContextValue {
 
 const InvestmentsContext = createContext<InvestmentsContextValue | null>(null);
 
+function round2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
 function computeInvested(transactions: HoldingTransaction[]): number {
   const sum = transactions.reduce(
     (total, tx) => (tx.type === 'Sell' ? total - tx.amount : total + tx.amount),
     0
   );
-  return Math.max(0, Math.round(sum));
+  return Math.max(0, round2(sum));
 }
 
 export function InvestmentsProvider({
@@ -109,6 +113,7 @@ export function InvestmentsProvider({
       const acc = tx.accountId
         ? accounts.find((a) => a.id === tx.accountId)
         : undefined;
+      const isLogOnly = !acc;
       const prefix = isSell
         ? 'Sold'
         : tx.type === 'SIP'
@@ -120,17 +125,17 @@ export function InvestmentsProvider({
           id: `invtx-${tx.id}`,
           sourceRef: `inv:${holding.id}:${tx.id}`,
           title: holding.name,
-          meta: acc ? `${prefix} · ${acc.name}` : prefix,
+          meta: acc ? `${prefix} · ${acc.name}` : `${prefix} · Log only`,
           note: tx.note,
-          amount: isSell ? tx.amount : -tx.amount,
-          tone: isSell ? 'income' : 'investment',
-          showSign: isSell,
+          amount: isLogOnly ? tx.amount : isSell ? tx.amount : -tx.amount,
+          tone: isLogOnly ? 'investment' : isSell ? 'income' : 'investment',
+          showSign: isLogOnly ? false : isSell,
           emoji: isSell ? '💹' : meta.emoji,
           categoryId: meta.categoryId,
           categoryName: holding.category,
           categoryColor: meta.color,
           badge: tx.type === 'SIP' ? 'SIP' : isSell ? 'Sold' : holding.category,
-          kind: isSell ? 'income' : 'investment',
+          kind: isLogOnly ? 'investment' : isSell ? 'income' : 'investment',
           dateKey: parseDateLabelToKey(tx.dateLabel),
           accountId: acc?.id,
         },
@@ -143,7 +148,7 @@ export function InvestmentsProvider({
   const createHolding = useCallback(
     (input: HoldingCreateInput, accountId?: string) => {
       if (!user) return;
-      const amount = Math.max(0, Math.round(input.invested));
+      const amount = Math.max(0, round2(input.invested));
       const initialTx =
         amount > 0
           ? {
@@ -221,7 +226,7 @@ export function InvestmentsProvider({
     (id: string, input: SipEditInput) => {
       const nextPatch = {
         isSip: true,
-        sipAmount: Math.max(0, Math.round(input.sipAmount)),
+        sipAmount: Math.max(0, round2(input.sipAmount)),
         sipFrequency: input.sipFrequency,
         nextSipLabel: input.nextSipLabel?.trim() || 'Next cycle',
         sipStatus: input.sipStatus ?? ('Active' as SipStatus),
@@ -278,7 +283,7 @@ export function InvestmentsProvider({
       const target = investments.find((i) => i.id === holdingId);
       if (!target) return;
 
-      const absAmount = Math.max(0, Math.round(input.amount));
+      const absAmount = Math.max(0, round2(input.amount));
       if (!absAmount) return;
 
       const txData = {
@@ -328,7 +333,7 @@ export function InvestmentsProvider({
       const prevTx = holding?.transactions.find((t) => t.id === txId);
       if (!holding || !prevTx) return;
 
-      const absAmount = Math.max(0, Math.round(input.amount));
+      const absAmount = Math.max(0, round2(input.amount));
       if (!absAmount) return;
 
       const adjustments: BalanceAdjustment[] = [];

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,7 +7,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import {
   BarChart2,
@@ -22,12 +20,20 @@ import {
   Save,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
+import {
+  type DataModalKind,
+  DataPortabilityModal,
+} from '@/components/profile/DataPortabilityModal';
+import {
+  type InsightKind,
+  InsightsModal,
+} from '@/components/profile/InsightsModal';
+import { PinModal } from '@/components/profile/PinModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Divider } from '@/components/ui/Divider';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -37,7 +43,6 @@ import { PlutoTheme } from '@/theme/tokens';
 interface MenuRowItem {
   id: string;
   label: string;
-  description: string;
   Icon: React.ComponentType<{
     size?: number;
     color?: string;
@@ -46,65 +51,60 @@ interface MenuRowItem {
 }
 
 const INSIGHTS_ITEMS: MenuRowItem[] = [
-  {
-    id: 'reports',
-    label: 'Reports',
-    description: 'Monthly income, expense, and net cashflow summaries.',
-    Icon: FileText,
-  },
-  {
-    id: 'spending-trends',
-    label: 'Spending trends',
-    description: 'Category-wise spending breakdown across recent months.',
-    Icon: BarChart2,
-  },
-  {
-    id: 'savings-rate',
-    label: 'Savings rate',
-    description: 'Percentage of monthly income retained after expenses.',
-    Icon: Percent,
-  },
+  { id: 'reports', label: 'Reports', Icon: FileText },
+  { id: 'spending-trends', label: 'Spending trends', Icon: BarChart2 },
+  { id: 'savings-rate', label: 'Savings rate', Icon: Percent },
 ];
 
 const DATA_ITEMS: MenuRowItem[] = [
-  {
-    id: 'backup',
-    label: 'Backup & restore',
-    description:
-      'Passphrase-encrypted portable backup saved to your chosen device folder.',
-    Icon: Save,
-  },
-  {
-    id: 'import',
-    label: 'Import CSV or statement',
-    description: 'Parse bank statements and CSV exports locally on-device.',
-    Icon: Download,
-  },
-  {
-    id: 'export',
-    label: 'Export CSV / JSON',
-    description: 'Export your local ledger to portable CSV or JSON files.',
-    Icon: Upload,
-  },
+  { id: 'backup', label: 'Backup & restore', Icon: Save },
+  { id: 'import', label: 'Import CSV or statement', Icon: Download },
+  { id: 'export', label: 'Export CSV / JSON', Icon: Upload },
 ];
 
-const CHANGE_PIN_ITEM: MenuRowItem = {
-  id: 'change-pin',
-  label: 'Change PIN',
-  description:
-    'Update your local unlock PIN. All financial data stays encrypted on-device.',
-  Icon: Key,
-};
+function formatBackupTime(ts: number | null): string {
+  if (!ts) return 'No encrypted backup yet';
+  return `Backed up · ${new Date(ts).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  })}`;
+}
 
 export function ProfileScreen() {
-  const { user, signOut, wipeLocalData } = useUser();
-  const [appLockEnabled, setAppLockEnabled] = useState(true);
-  const [activeItem, setActiveItem] = useState<MenuRowItem | null>(null);
+  const {
+    user,
+    appLockEnabled,
+    lastBackupAt,
+    toggleAppLock,
+    signOut,
+    wipeLocalData,
+  } = useUser();
+
+  const [insightKind, setInsightKind] = useState<InsightKind | null>(null);
+  const [dataKind, setDataKind] = useState<DataModalKind | null>(null);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pendingEnableLock, setPendingEnableLock] = useState(false);
   const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
 
-  const handleRowPress = (item: MenuRowItem) => {
+  const handleRowPress = (id: string) => {
     void Haptics.selectionAsync();
-    setActiveItem(item);
+    if (id === 'reports' || id === 'spending-trends' || id === 'savings-rate') {
+      setInsightKind(id);
+    } else if (id === 'backup' || id === 'import' || id === 'export') {
+      setDataKind(id);
+    }
+  };
+
+  const handleAppLockToggle = (val: boolean) => {
+    void Haptics.selectionAsync();
+    if (val && !user?.pin_hash) {
+      setPendingEnableLock(true);
+      setPinModalOpen(true);
+      return;
+    }
+    void toggleAppLock(val);
   };
 
   const renderSection = (title: string, items: MenuRowItem[]) => (
@@ -116,7 +116,7 @@ export function ProfileScreen() {
           return (
             <View key={item.id}>
               <Pressable
-                onPress={() => handleRowPress(item)}
+                onPress={() => handleRowPress(item.id)}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 style={({ pressed }) => [
@@ -195,9 +195,14 @@ export function ProfileScreen() {
             <Divider />
 
             <View style={styles.backupRow}>
-              <View style={styles.statusDot} />
+              <View
+                style={[
+                  styles.statusDot,
+                  !lastBackupAt && styles.statusDotWarn,
+                ]}
+              />
               <Text style={styles.backupText}>
-                Backed up · 2 Dec, 9:40 PM
+                {formatBackupTime(lastBackupAt)}
               </Text>
             </View>
           </GlassCard>
@@ -223,10 +228,7 @@ export function ProfileScreen() {
               </View>
               <Switch
                 value={appLockEnabled}
-                onValueChange={(val) => {
-                  void Haptics.selectionAsync();
-                  setAppLockEnabled(val);
-                }}
+                onValueChange={handleAppLockToggle}
                 accessibilityLabel="Toggle app lock"
                 trackColor={{
                   false: PlutoTheme.colors.surfaceHigh,
@@ -238,9 +240,13 @@ export function ProfileScreen() {
             <Divider />
 
             <Pressable
-              onPress={() => handleRowPress(CHANGE_PIN_ITEM)}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setPendingEnableLock(false);
+                setPinModalOpen(true);
+              }}
               accessibilityRole="button"
-              accessibilityLabel={CHANGE_PIN_ITEM.label}
+              accessibilityLabel={user?.pin_hash ? 'Change PIN' : 'Set PIN'}
               style={({ pressed }) => [
                 styles.row,
                 pressed && styles.rowPressed,
@@ -253,7 +259,7 @@ export function ProfileScreen() {
                   strokeWidth={1.75}
                 />
                 <Text style={styles.rowLabel} numberOfLines={1}>
-                  {CHANGE_PIN_ITEM.label}
+                  {user?.pin_hash ? 'Change PIN' : 'Set 4-digit PIN'}
                 </Text>
               </View>
               <ChevronRight
@@ -331,67 +337,31 @@ export function ProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* Glassmorphic Detail Modal for Section Actions */}
-      <Modal
-        visible={activeItem !== null}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setActiveItem(null)}
-      >
-        <View style={styles.modalOverlay}>
-          <Pressable
-            style={styles.modalBackdrop}
-            onPress={() => setActiveItem(null)}
-            accessibilityLabel="Close"
-          >
-            <BlurView
-              intensity={18}
-              tint="dark"
-              style={StyleSheet.absoluteFill}
-            />
-          </Pressable>
+      <InsightsModal
+        visible={insightKind !== null}
+        kind={insightKind}
+        onClose={() => setInsightKind(null)}
+      />
 
-          {activeItem ? (
-            <View style={styles.modalCard}>
-              <BlurView
-                intensity={36}
-                tint="dark"
-                style={StyleSheet.absoluteFill}
-              />
-              <View style={styles.modalHeader}>
-                <View style={styles.modalTitleRow}>
-                  <activeItem.Icon
-                    size={20}
-                    color={PlutoTheme.colors.green}
-                    strokeWidth={1.75}
-                  />
-                  <Text style={styles.modalTitle}>{activeItem.label}</Text>
-                </View>
-                <Pressable
-                  onPress={() => setActiveItem(null)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                  style={styles.modalClose}
-                >
-                  <X
-                    size={18}
-                    color={PlutoTheme.colors.textSecondary}
-                    strokeWidth={1.75}
-                  />
-                </Pressable>
-              </View>
-              <Divider />
-              <View style={styles.modalBody}>
-                <Text style={styles.modalDesc}>{activeItem.description}</Text>
-                <Text style={styles.modalBadge}>
-                  LOCAL-FIRST · ON-DEVICE ONLY
-                </Text>
-              </View>
-            </View>
-          ) : null}
-        </View>
-      </Modal>
+      <DataPortabilityModal
+        visible={dataKind !== null}
+        kind={dataKind}
+        onClose={() => setDataKind(null)}
+      />
+
+      <PinModal
+        visible={pinModalOpen}
+        onClose={() => {
+          setPinModalOpen(false);
+          setPendingEnableLock(false);
+        }}
+        onPinSaved={() => {
+          if (pendingEnableLock) {
+            void toggleAppLock(true);
+            setPendingEnableLock(false);
+          }
+        }}
+      />
 
       {__DEV__ ? (
         <ConfirmModal
@@ -483,6 +453,9 @@ const styles = StyleSheet.create({
     backgroundColor: PlutoTheme.colors.green,
     flexShrink: 0,
   },
+  statusDotWarn: {
+    backgroundColor: PlutoTheme.colors.amber,
+  },
   backupText: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: 13,
@@ -536,68 +509,5 @@ const styles = StyleSheet.create({
     fontSize: PlutoTheme.typography.caption.fontSize,
     lineHeight: PlutoTheme.typography.caption.lineHeight,
     color: PlutoTheme.colors.textSecondary,
-  },
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: PlutoTheme.spacing.lg,
-  },
-  modalBackdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.68)',
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 340,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(22, 22, 24, 0.80)',
-    borderRadius: PlutoTheme.radii.glass,
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.glassBorder,
-    borderTopColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  modalHeader: {
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  modalTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flexShrink: 1,
-  },
-  modalTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 16,
-    color: PlutoTheme.colors.textPrimary,
-    flexShrink: 1,
-  },
-  modalClose: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -6,
-  },
-  modalBody: {
-    padding: PlutoTheme.spacing.screenPadding,
-    gap: 12,
-  },
-  modalDesc: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    lineHeight: PlutoTheme.typography.secondary.lineHeight,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  modalBadge: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    color: PlutoTheme.colors.green,
   },
 });

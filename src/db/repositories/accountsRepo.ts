@@ -9,6 +9,7 @@ interface DbBankAccountRow {
   kind: string;
   is_primary: number;
   balance: number;
+  sort_order: number;
   is_archived: number;
 }
 
@@ -27,7 +28,7 @@ export async function listBankAccounts(userId: number): Promise<BankAccount[]> {
   const rows = await db.getAllAsync<DbBankAccountRow>(
     `SELECT * FROM bank_accounts
      WHERE user_id = ? AND is_archived = 0
-     ORDER BY is_primary DESC, id DESC;`,
+     ORDER BY sort_order ASC, is_primary DESC, id DESC;`,
     [userId]
   );
   return rows.map(mapAccount);
@@ -50,10 +51,18 @@ export async function createBankAccountDb(
           [now, userId]
         );
       }
+      const minRow = await txn.getFirstAsync<{ next_order: number }>(
+        `SELECT COALESCE(MIN(sort_order), 1) - 1 AS next_order
+         FROM bank_accounts
+         WHERE user_id = ? AND is_archived = 0;`,
+        [userId]
+      );
+      const nextOrder = minRow?.next_order ?? 0;
+
       const res = await txn.runAsync(
-        `INSERT INTO bank_accounts (public_id, user_id, name, kind, is_primary, balance, is_archived, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?);`,
-        [publicId, userId, input.name, input.kind, isPrimary, input.balance, now, now]
+        `INSERT INTO bank_accounts (public_id, user_id, name, kind, is_primary, balance, sort_order, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?);`,
+        [publicId, userId, input.name, input.kind, isPrimary, input.balance, nextOrder, now, now]
       );
       insertedId = res.lastInsertRowId;
     });
@@ -112,8 +121,27 @@ export async function adjustBankBalanceDb(
   const db = await getDb();
   await db.runAsync(
     `UPDATE bank_accounts
-     SET balance = MAX(0, ROUND(balance + ?)), updated_at = ?
+     SET balance = MAX(0, ROUND(balance + ?, 2)), updated_at = ?
      WHERE id = ?;`,
     [delta, Date.now(), accountId]
   );
+}
+
+export async function reorderBankAccountsDb(
+  userId: number,
+  orderedIds: number[]
+): Promise<void> {
+  if (orderedIds.length === 0) return;
+  const db = await getDb();
+  const now = Date.now();
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    for (let i = 0; i < orderedIds.length; i++) {
+      await txn.runAsync(
+        `UPDATE bank_accounts
+         SET sort_order = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?;`,
+        [i, now, orderedIds[i], userId]
+      );
+    }
+  });
 }

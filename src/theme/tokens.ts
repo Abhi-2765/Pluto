@@ -88,11 +88,14 @@ export const PlutoTheme = {
   },
 } as const;
 
-/** Format INR with Indian grouping, e.g. 1245300 -> "₹12,45,300" */
+/** Format INR with Indian grouping, preserving up to 2 decimal places when fractional. */
 export function formatINR(amount: number, showSign = false): string {
-  const abs = Math.abs(Math.round(amount));
-  const formatted = abs.toLocaleString('en-IN');
-  if (amount < 0) return `-₹${formatted}`;
-  if (showSign && amount > 0) return `+₹${formatted}`;
+  const rounded = Math.round(amount * 100) / 100;
+  const abs = Math.abs(rounded);
+  const formatted = abs.toLocaleString('en-IN', {
+    maximumFractionDigits: 2,
+  });
+  if (rounded < 0) return `-₹${formatted}`;
+  if (showSign && rounded > 0) return `+₹${formatted}`;
   return `₹${formatted}`;
 }

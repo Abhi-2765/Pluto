@@ -428,7 +428,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         prevBalance = target.balance;
 
         const memberCount = Math.max(2, target.memberCount);
-        const perPerson = Math.round(payload.amount / memberCount);
+        const perPerson = Math.round((payload.amount / memberCount) * 100) / 100;
         const impact =
           payload.direction === 'owed_to_you'
             ? payload.amount - perPerson
@@ -811,7 +811,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
       } else {
         const payerId = payload.paidBy;
         const payer = friends.find((f) => f.id === payerId);
-        const shareToOwe = Math.max(0, Math.round(payload.yourShare));
+        const shareToOwe = Math.max(0, Math.round(payload.yourShare * 100) / 100);
         if (!payer || shareToOwe <= 0) return;
 
         const entryId = `se-${stamp}`;
@@ -893,7 +893,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
       );
       const yourImpact = youPaid
         ? owedByOthers
-        : -Math.max(0, Math.round(payload.yourShare));
+        : -Math.max(0, Math.round(payload.yourShare * 100) / 100);
 
       const expenseId = `ge-${stamp}`;
       const newExpense: GroupExpense = {
@@ -933,7 +933,11 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         if (m.memberId === payload.paidBy) {
           return {
             ...m,
-            balance: m.balance - Math.max(0, Math.round(payload.yourShare)),
+            balance:
+              Math.round(
+                (m.balance - Math.max(0, Math.round(payload.yourShare * 100) / 100)) *
+                  100
+              ) / 100,
           };
         }
         return m;

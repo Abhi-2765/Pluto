@@ -4,6 +4,7 @@ import type {
   TransactionKind,
   TransactionTone,
 } from '@/types/finance';
+import { toDateKey } from '@/utils/ledger';
 
 export interface TxMetadata {
   meta?: string;
@@ -97,17 +98,25 @@ export async function listTransactionsDb(
   return rows.map(mapRowToActivityTx);
 }
 
-function parseSource(sourceRef?: string): {
+function parseSource(
+  sourceRef?: string,
+  fallbackId?: string
+): {
   sourceType: string;
   sourceId: number | null;
 } {
-  if (!sourceRef) return { sourceType: 'manual', sourceId: null };
-  const parts = sourceRef.split(':');
-  const lastNum = Number(parts[parts.length - 1]);
-  return {
-    sourceType: sourceRef,
-    sourceId: Number.isFinite(lastNum) && lastNum > 0 ? lastNum : null,
-  };
+  if (sourceRef) {
+    const parts = sourceRef.split(':');
+    const lastNum = Number(parts[parts.length - 1]);
+    return {
+      sourceType: sourceRef,
+      sourceId: Number.isFinite(lastNum) && lastNum > 0 ? lastNum : null,
+    };
+  }
+  if (fallbackId && !/^\d+$/.test(fallbackId)) {
+    return { sourceType: fallbackId, sourceId: null };
+  }
+  return { sourceType: 'manual', sourceId: null };
 }
 
 export async function upsertTransactionDb(
@@ -128,14 +137,17 @@ export async function upsertTransactionDb(
       : tx.amount < 0
         ? 'outflow'
         : 'inflow';
-  const absAmount = Math.max(1, Math.round(Math.abs(tx.amount)));
+  const absAmount = Math.max(
+    0.01,
+    Math.round(Math.abs(tx.amount) * 100) / 100
+  );
   const numericCatId =
     tx.categoryId && /^\d+$/.test(tx.categoryId)
       ? Number(tx.categoryId)
       : null;
   const numericAccId =
     tx.accountId && /^\d+$/.test(tx.accountId) ? Number(tx.accountId) : null;
-  const { sourceType, sourceId } = parseSource(tx.sourceRef);
+  const { sourceType, sourceId } = parseSource(tx.sourceRef, tx.id);
 
   const metaJson = JSON.stringify({
     meta: tx.meta,
@@ -148,40 +160,47 @@ export async function upsertTransactionDb(
     sourceRef: tx.sourceRef,
   } satisfies TxMetadata);
 
-  const txDate = tx.dateKey ?? new Date().toISOString().slice(0, 10);
+  const txDate = tx.dateKey ?? toDateKey(new Date());
 
-  if (tx.sourceRef) {
-    const existing = await db.getFirstAsync<{ id: number }>(
-      'SELECT id FROM transactions WHERE user_id = ? AND source_type = ? LIMIT 1;',
-      [userId, sourceType]
+  const existing =
+    tx.id && /^\d+$/.test(tx.id)
+      ? await db.getFirstAsync<{ id: number }>(
+          'SELECT id FROM transactions WHERE user_id = ? AND id = ? LIMIT 1;',
+          [userId, Number(tx.id)]
+        )
+      : sourceType !== 'manual'
+        ? await db.getFirstAsync<{ id: number }>(
+            'SELECT id FROM transactions WHERE user_id = ? AND source_type = ? LIMIT 1;',
+            [userId, sourceType]
+          )
+        : null;
+
+  if (existing) {
+    await db.runAsync(
+      `UPDATE transactions
+       SET kind = ?, direction = ?, amount = ?, personal_share = ?, category_id = ?,
+           title = ?, note = ?, account_id = ?, to_account_id = ?, credit_card_id = ?,
+           budget_id = ?, tx_date = ?, metadata_json = ?, updated_at = ?
+       WHERE id = ?;`,
+      [
+        kind,
+        direction,
+        absAmount,
+        tx.personalShare ?? null,
+        numericCatId,
+        tx.title,
+        tx.note ?? null,
+        numericAccId,
+        extras?.toAccountId ?? null,
+        extras?.creditCardId ?? null,
+        extras?.budgetId ?? null,
+        txDate,
+        metaJson,
+        now,
+        existing.id,
+      ]
     );
-    if (existing) {
-      await db.runAsync(
-        `UPDATE transactions
-         SET kind = ?, direction = ?, amount = ?, personal_share = ?, category_id = ?,
-             title = ?, note = ?, account_id = ?, to_account_id = ?, credit_card_id = ?,
-             budget_id = ?, tx_date = ?, metadata_json = ?, updated_at = ?
-         WHERE id = ?;`,
-        [
-          kind,
-          direction,
-          absAmount,
-          tx.personalShare ?? null,
-          numericCatId,
-          tx.title,
-          tx.note ?? null,
-          numericAccId,
-          extras?.toAccountId ?? null,
-          extras?.creditCardId ?? null,
-          extras?.budgetId ?? null,
-          txDate,
-          metaJson,
-          now,
-          existing.id,
-        ]
-      );
-      return { ...tx, id: String(existing.id) };
-    }
+    return { ...tx, id: String(existing.id), dateKey: txDate };
   }
 
   return withUniquePublicId(async (publicId) => {
@@ -213,7 +232,7 @@ export async function upsertTransactionDb(
         now,
       ]
     );
-    return { ...tx, id: String(res.lastInsertRowId) };
+    return { ...tx, id: String(res.lastInsertRowId), dateKey: txDate };
   });
 }
 
@@ -222,6 +241,13 @@ export async function removeTransactionBySourceDb(
   sourceRef: string
 ): Promise<void> {
   const db = await getDb();
+  if (/^\d+$/.test(sourceRef)) {
+    await db.runAsync(
+      'DELETE FROM transactions WHERE user_id = ? AND (source_type = ? OR id = ?);',
+      [userId, sourceRef, Number(sourceRef)]
+    );
+    return;
+  }
   await db.runAsync(
     'DELETE FROM transactions WHERE user_id = ? AND source_type = ?;',
     [userId, sourceRef]

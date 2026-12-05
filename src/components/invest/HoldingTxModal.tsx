@@ -17,7 +17,11 @@ import {
 import { useAccounts } from '@/hooks/useAccounts';
 import type { HoldingTxInput } from '@/hooks/useInvestments';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
-import type { HoldingTransaction, HoldingTxType } from '@/types/finance';
+import type {
+  HoldingTransaction,
+  HoldingTxType,
+  InvestmentItem,
+} from '@/types/finance';
 
 const TX_TYPES: readonly HoldingTxType[] = ['Buy', 'SIP', 'Sell'];
 const NO_ACCOUNT_OPTION = 'None (log only)';
@@ -25,8 +29,10 @@ const NO_ACCOUNT_OPTION = 'None (log only)';
 interface HoldingTxModalProps {
   visible: boolean;
   transaction: HoldingTransaction | null;
+  initialType?: HoldingTxType;
+  holdings?: InvestmentItem[];
   onClose: () => void;
-  onCreate: (input: HoldingTxInput) => void;
+  onCreate: (input: HoldingTxInput, holdingId?: string) => void;
   onUpdate: (txId: string, input: HoldingTxInput) => void;
   onDelete: (txId: string) => void;
 }
@@ -34,6 +40,8 @@ interface HoldingTxModalProps {
 export function HoldingTxModal({
   visible,
   transaction,
+  initialType = 'Buy',
+  holdings,
   onClose,
   onCreate,
   onUpdate,
@@ -42,11 +50,10 @@ export function HoldingTxModal({
   const { accounts } = useAccounts();
   const isEditing = transaction !== null;
 
+  const [selectedHoldingId, setSelectedHoldingId] = useState<string>('');
   const [amountText, setAmountText] = useState('');
-  const [txType, setTxType] = useState<HoldingTxType>('Buy');
-  const [txDate, setTxDate] = useState<Date | null>(
-    () => new Date(2026, 11, 4)
-  );
+  const [txType, setTxType] = useState<HoldingTxType>(initialType);
+  const [txDate, setTxDate] = useState<Date | null>(() => new Date());
   const [accountChoice, setAccountChoice] = useState<string>('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -56,12 +63,18 @@ export function HoldingTxModal({
     () => [...accounts.map((a) => a.name), NO_ACCOUNT_OPTION],
     [accounts]
   );
+  const holdingOptions = useMemo(
+    () => (holdings ?? []).map((h) => h.name),
+    [holdings]
+  );
 
   useEffect(() => {
     if (!visible) return;
     const primary = accounts.find((a) => a.isPrimary) ?? accounts[0];
     if (transaction) {
-      setAmountText(transaction.amount.toLocaleString('en-IN'));
+      setAmountText(
+        transaction.amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })
+      );
       setTxType(transaction.type);
       setNote(transaction.note ?? '');
       const linked = transaction.accountId
@@ -69,20 +82,25 @@ export function HoldingTxModal({
         : undefined;
       setAccountChoice(linked?.name ?? NO_ACCOUNT_OPTION);
     } else {
+      setSelectedHoldingId(holdings?.[0]?.id ?? '');
       setAmountText('');
-      setTxType('Buy');
-      setTxDate(new Date(2026, 11, 4));
+      setTxType(initialType);
+      setTxDate(new Date());
       setNote('');
       setAccountChoice(primary?.name ?? NO_ACCOUNT_OPTION);
     }
     setError('');
     setConfirmDeleteOpen(false);
-  }, [visible, transaction, accounts]);
+  }, [visible, transaction, initialType, holdings, accounts]);
 
   const parsedAmount = useMemo(() => parseRuledAmount(amountText), [amountText]);
   const isSell = txType === 'Sell';
 
   const handleSave = () => {
+    if (holdings && !isEditing && !selectedHoldingId) {
+      setError('Select a holding');
+      return;
+    }
     if (parsedAmount <= 0) {
       setError('Enter a valid amount');
       return;
@@ -113,7 +131,7 @@ export function HoldingTxModal({
     if (isEditing) {
       onUpdate(transaction.id, payload);
     } else {
-      onCreate(payload);
+      onCreate(payload, selectedHoldingId || undefined);
     }
     onClose();
   };
@@ -162,6 +180,22 @@ export function HoldingTxModal({
         }
         hintColor={PlutoTheme.colors.green}
       />
+
+      {holdings && holdings.length > 0 && !isEditing ? (
+        <RuledDropdownRow
+          label="Holding"
+          menuTitle="SELECT HOLDING"
+          options={holdingOptions}
+          value={
+            holdings.find((h) => h.id === selectedHoldingId)?.name ??
+            holdingOptions[0]
+          }
+          onChange={(name) => {
+            const match = holdings.find((h) => h.name === name);
+            if (match) setSelectedHoldingId(match.id);
+          }}
+        />
+      ) : null}
 
       <RuledDropdownRow
         label="Type"

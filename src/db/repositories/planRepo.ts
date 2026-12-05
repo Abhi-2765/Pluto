@@ -90,7 +90,7 @@ export async function addBudgetSpendDb(
     `UPDATE budgets
      SET spent_amount = spent_amount + ?, updated_at = ?
      WHERE id = ? AND user_id = ?;`,
-    [Math.max(0, Math.round(amount)), Date.now(), budgetId, userId]
+    [Math.max(0, Math.round(amount * 100) / 100), Date.now(), budgetId, userId]
   );
 }
 

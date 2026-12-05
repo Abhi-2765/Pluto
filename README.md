@@ -1,56 +1,85 @@
-# Welcome to your Expo app 👋
+# Pluto — Local-First Personal Wealth Manager for Android
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Pluto** is a private, offline-first personal finance and wealth management Android app built with **Expo**, **React Native**, **TypeScript**, and **SQLite**. Designed for **Indian Rupee (INR)** personal finance, Pluto keeps 100% of your financial data on your device—no cloud accounts, no telemetry, and no external servers.
 
-## Get started
+---
 
-1. Install dependencies
+## Key Features
 
-   ```bash
-   npm install
-   ```
+- **Home Dashboard:** Multi-account balance summary, hide-balances privacy toggle, and interactive daily activity calendar.
+- **Transactions Ledger:** Date-grouped expenses, income, and transfers with category breakdown, spending charts, search, and filters.
+- **Investments & SIPs:** Portfolio allocation across Mutual Funds, Stocks, Bonds, Gold, and Silver, plus recurring SIP tracking and transaction history.
+- **Budgets & Goals (Plan):** Category-wise monthly budgets and savings goals with progress tracking.
+- **Accounts, Cards, Loans & Splits:** Manage bank accounts, credit card limits & billing cycles, loan/EMI payoff schedules, and friend/group lending splits.
+- **On-Device Insights:** Monthly cashflow reports, category spending trends, and savings rate tracking.
+- **Encrypted Backup & Portability:** Passphrase-encrypted `.pluto` backups (SHA-256 CTR + integrity MAC), CSV/statement import, and CSV/JSON export.
+- **App Lock:** 4-digit SHA-256 hashed PIN lock with automatic background locking.
 
-2. Start the app
+---
 
-   ```bash
-   npx expo start
-   ```
+## Tech Stack
 
-In the output, you'll find options to open the app in a
+- **Framework:** Expo SDK 58 + React Native 0.88 + TypeScript (strict)
+- **Navigation:** Expo Router (`src/app/`)
+- **Database:** `expo-sqlite` (WAL mode, foreign keys enforced, `public_id` UUIDs for future cloud sync)
+- **Security:** `expo-crypto` (SHA-256 PIN hashing & passphrase-encrypted backups)
+- **Design:** Swiss dark minimalism (`#080808` canvas, `Plus Jakarta Sans` tabular numerals, subtle frosted glass)
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+---
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Quick Start (Local Development)
 
-## Get a fresh project
+### Prerequisites
+- **Node.js** 20+
+- **npm** (or **bun**)
+- **Android Studio / ADB** or **Expo Go** / Android Development Build
 
-When you're ready, run:
+### Installation
 
 ```bash
-npm run reset-project
+# 1. Clone the repository
+git clone https://github.com/abhiram27/pluto.git
+cd pluto
+
+# 2. Install dependencies
+npm install
+
+# 3. Start the Expo dev server
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Press `a` in the terminal to launch on a connected Android device or emulator.
 
-### Other setup steps
+---
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Building the Android APK
 
-## Learn more
+Pluto is configured for **Android-only (`arm64-v8a`)** release builds with Hermes, R8 minification, and resource shrinking enabled in `app.json` and `eas.json`:
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+# Install EAS CLI if needed
+npm install -g eas-cli
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+# Build a standalone installable APK (preview or production)
+eas build --platform android --profile preview
+```
 
-## Join the community
+---
 
-Join our community of developers creating universal apps.
+## Cloud-Portability & Architecture
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Pluto is local-first today and structured so a cloud backend can be added without rewriting UI screens:
+
+- **Repositories (`src/db/repositories/`):** All SQLite queries are isolated behind typed repository functions.
+- **Sync Contracts (`src/types/sync.ts`):** Every entity carries a globally unique `public_id`, `created_at`, and `updated_at`, matching the `SyncAdapter` interface (`pushChanges`, `pullChanges`, `getLastSyncAt`).
+- **Portability (`src/services/dataPortability.ts`):** Full user-scoped JSON snapshot export/import and encrypted backup helpers.
+
+---
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) for the directory layout, coding conventions, design tokens, and verification steps before opening a pull request.
+
+## License
+
+MIT

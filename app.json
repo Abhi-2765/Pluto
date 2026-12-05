@@ -1,16 +1,18 @@
 {
   "expo": {
-    "name": "mobile",
+    "name": "Pluto",
     "slug": "mobile",
+    "description": "Local-first, encrypted personal wealth management Android app for Indian Rupee (INR) budgeting, investments, loans, and expense tracking.",
     "version": "1.0.0",
     "orientation": "portrait",
+    "platforms": [
+      "android"
+    ],
+    "jsEngine": "hermes",
     "icon": "./assets/images/pluto-logo.png",
-    "scheme": "mobile",
+    "scheme": "pluto",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#080808",
-    "ios": {
-      "icon": "./assets/images/pluto-logo.png"
-    },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#080808",
@@ -18,10 +20,6 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "abhiram27.pluto"
-    },
-    "web": {
-      "output": "server",
-      "favicon": "./assets/images/pluto-logo.png"
     },
     "plugins": [
       "expo-router",

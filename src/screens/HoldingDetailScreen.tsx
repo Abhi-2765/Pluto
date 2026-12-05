@@ -323,6 +323,7 @@ export function HoldingDetailScreen() {
             <View>
               {holding.transactions.map((tx) => {
                 const isSell = tx.type === 'Sell';
+                const isLogOnly = !tx.accountId;
                 const linkedAccount = tx.accountId
                   ? accountNameById.get(tx.accountId)
                   : undefined;
@@ -358,14 +359,22 @@ export function HoldingDetailScreen() {
 
                       <View style={styles.txRight}>
                         <AmountText
-                          amount={isSell ? -tx.amount : tx.amount}
-                          showSign={!isSell}
+                          amount={
+                            isLogOnly
+                              ? Math.abs(tx.amount)
+                              : isSell
+                                ? -tx.amount
+                                : tx.amount
+                          }
+                          showSign={!isLogOnly && !isSell}
                           style={[
                             styles.txAmount,
                             {
-                              color: isSell
-                                ? PlutoTheme.colors.red
-                                : PlutoTheme.colors.green,
+                              color: isLogOnly
+                                ? PlutoTheme.colors.textPrimary
+                                : isSell
+                                  ? PlutoTheme.colors.red
+                                  : PlutoTheme.colors.green,
                             },
                           ]}
                         />
