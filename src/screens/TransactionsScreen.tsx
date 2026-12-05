@@ -13,7 +13,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { TransactionRow } from '@/components/ui/TransactionRow';
 import { useAccounts } from '@/hooks/useAccounts';
 import { PlutoTheme } from '@/theme/tokens';
-import type { LedgerFilterOption, TransactionKind } from '@/types/finance';
+import type {
+  CategoryIconName,
+  LedgerFilterOption,
+  TransactionKind,
+} from '@/types/finance';
 import { computeCategorySlices, formatGroupLabel } from '@/utils/ledger';
 
 const FILTER_TO_KIND: Record<
@@ -29,7 +33,18 @@ const FILTER_TO_KIND: Record<
 
 export function TransactionsScreen() {
   const params = useLocalSearchParams<{ monthKey?: string; dateKey?: string }>();
-  const { monthTransactions } = useAccounts();
+  const { monthTransactions, categories } = useAccounts();
+
+  const categoryIconMap = useMemo(() => {
+    const map = new Map<string, CategoryIconName>();
+    for (const c of categories) {
+      if (c.icon) {
+        map.set(c.id, c.icon);
+        map.set(c.name.toLowerCase(), c.icon);
+      }
+    }
+    return map;
+  }, [categories]);
   const [monthIdx, setMonthIdx] = useState(
     Math.max(0, monthTransactions.length - 1)
   );
@@ -159,23 +174,32 @@ export function TransactionsScreen() {
           filteredGroups.map((group) => (
             <View key={group.label} style={styles.group}>
               <Text style={styles.groupLabel}>{group.label}</Text>
-              {group.items.map((item) => (
-                <View key={item.id}>
-                  <Pressable
-                    onPress={() =>
-                      router.push(
-                        `/transaction/${encodeURIComponent(item.id)}`
-                      )
-                    }
-                    accessibilityRole="button"
-                    accessibilityLabel={`View ${item.title}`}
-                    style={({ pressed }) => pressed && styles.rowPressed}
-                  >
-                    <TransactionRow item={item} />
-                  </Pressable>
-                  <Divider />
-                </View>
-              ))}
+              {group.items.map((item) => {
+                const resolvedIcon =
+                  (item.categoryId
+                    ? categoryIconMap.get(item.categoryId)
+                    : undefined) ??
+                  (item.categoryName
+                    ? categoryIconMap.get(item.categoryName.toLowerCase())
+                    : undefined);
+                return (
+                  <View key={item.id}>
+                    <Pressable
+                      onPress={() =>
+                        router.push(
+                          `/transaction/${encodeURIComponent(item.id)}`
+                        )
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`View ${item.title}`}
+                      style={({ pressed }) => pressed && styles.rowPressed}
+                    >
+                      <TransactionRow item={item} icon={resolvedIcon} />
+                    </Pressable>
+                    <Divider />
+                  </View>
+                );
+              })}
             </View>
           ))
         )}

@@ -28,7 +28,6 @@ import {
   getRadialNodePositions,
   type RadialOption,
 } from '@/components/layout/RadialActionMenu';
-import { SYSTEM_TX_META } from '@/data/mockCategories';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
@@ -38,21 +37,36 @@ export const ADD_BUTTON_RING = 4;
 
 // 5-node Home Arc (symmetric around Expense dead-center at -90°)
 const HOME_RADIAL_OPTIONS: RadialOption[] = [
-  { id: '/bank-accounts', label: 'Accounts', color: '#14B8A6', emoji: '🏦' },
-  { id: '/credit-cards', label: 'Cards', color: PlutoTheme.colors.amber, emoji: '💳' },
+  {
+    id: '/bank-accounts',
+    label: 'Accounts',
+    color: '#14B8A6',
+    image: require('../../../assets/icons/accounts-bank.png'),
+  },
+  {
+    id: '/credit-cards',
+    label: 'Cards',
+    color: PlutoTheme.colors.amber,
+    image: require('../../../assets/icons/credit-cards.png'),
+  },
   {
     id: 'Expense',
     label: 'Expense',
     color: PlutoTheme.colors.red,
-    emoji: SYSTEM_TX_META.expense.emoji,
+    image: require('../../../assets/icons/expense-wallet.png'),
   },
   {
     id: '/lending',
     label: 'Splits',
     color: '#A5B4FC',
-    emoji: SYSTEM_TX_META.split.emoji,
+    image: require('../../../assets/icons/splits-people.png'),
   },
-  { id: '/profile', label: 'Profile', color: PlutoTheme.colors.gold, emoji: '👤' },
+  {
+    id: '/profile',
+    label: 'Profile',
+    color: PlutoTheme.colors.gold,
+    image: require('../../../assets/icons/profile-user.png'),
+  },
 ];
 
 // 3-node Transaction Arc (left to right: Transfer, Expense, Income)
@@ -61,39 +75,49 @@ const TX_RADIAL_OPTIONS: RadialOption[] = [
     id: 'Transfer',
     label: 'Transfer',
     color: PlutoTheme.colors.blue,
-    emoji: SYSTEM_TX_META.transfer.emoji,
+    image: require('../../../assets/icons/transfer-arrows.png'),
   },
   {
     id: 'Expense',
     label: 'Expense',
     color: PlutoTheme.colors.red,
-    emoji: SYSTEM_TX_META.expense.emoji,
+    image: require('../../../assets/icons/expense-wallet.png'),
   },
   {
     id: 'Income',
     label: 'Income',
     color: PlutoTheme.colors.green,
-    emoji: SYSTEM_TX_META.income.emoji,
+    image: require('../../../assets/icons/income-hand.png'),
   },
 ];
 
 const PLAN_RADIAL_OPTIONS: RadialOption[] = [
-  { id: 'budget', label: 'Budget', color: PlutoTheme.colors.green, emoji: '📊' },
-  { id: 'goal', label: 'Goal', color: PlutoTheme.colors.gold, emoji: '🎯' },
+  {
+    id: 'budget',
+    label: 'Budget',
+    color: PlutoTheme.colors.green,
+    image: require('../../../assets/icons/plan-budget.png'),
+  },
+  {
+    id: 'goal',
+    label: 'Goal',
+    color: PlutoTheme.colors.gold,
+    image: require('../../../assets/icons/plan-goal.png'),
+  },
 ];
 
 const LOANS_RADIAL_OPTIONS: RadialOption[] = [
   {
-    id: 'pay-installment',
-    label: 'Pay EMI',
-    color: PlutoTheme.colors.green,
-    emoji: SYSTEM_TX_META.emi.emoji,
-  },
-  {
     id: 'add-loan',
     label: 'New Loan',
     color: PlutoTheme.colors.red,
-    emoji: '🏦',
+    image: require('../../../assets/icons/loan-new.png'),
+  },
+  {
+    id: 'pay-installment',
+    label: 'Pay EMI',
+    color: PlutoTheme.colors.green,
+    image: require('../../../assets/icons/loan-pay-emi.png'),
   },
 ];
 
@@ -101,21 +125,36 @@ const LENDING_RADIAL_OPTIONS: RadialOption[] = [
   {
     id: 'group-split',
     label: 'Group split',
-    color: '#A5B4FC',
-    emoji: '👥',
+    color: '#818CF8',
+    image: require('../../../assets/icons/lending-group.png'),
   },
   {
     id: 'individual-split',
     label: 'Individual split',
-    color: '#6366F1',
-    emoji: SYSTEM_TX_META.split.emoji,
+    color: '#A5B4FC',
+    image: require('../../../assets/icons/splits-people.png'),
   },
 ];
 
 const INVEST_RADIAL_OPTIONS: RadialOption[] = [
-  { id: 'SIP', label: 'SIP', color: PlutoTheme.colors.blue, emoji: '🔁' },
-  { id: 'Buy', label: 'Buy', color: PlutoTheme.colors.gold, emoji: '📈' },
-  { id: 'Sell', label: 'Sell', color: PlutoTheme.colors.red, emoji: '💹' },
+  {
+    id: 'SIP',
+    label: 'SIP',
+    color: PlutoTheme.colors.blue,
+    image: require('../../../assets/icons/sip-recurring.png'),
+  },
+  {
+    id: 'Buy',
+    label: 'Buy',
+    color: PlutoTheme.colors.gold,
+    image: require('../../../assets/icons/buy-bull.png'),
+  },
+  {
+    id: 'Sell',
+    label: 'Sell',
+    color: PlutoTheme.colors.red,
+    image: require('../../../assets/icons/sell-bear.png'),
+  },
 ];
 
 const CREDIT_CARD_RADIAL_OPTIONS: RadialOption[] = [
@@ -123,13 +162,13 @@ const CREDIT_CARD_RADIAL_OPTIONS: RadialOption[] = [
     id: 'add-card',
     label: 'Add Card',
     color: PlutoTheme.colors.amber,
-    emoji: '💳',
+    image: require('../../../assets/icons/credit-cards.png'),
   },
   {
     id: 'pay-bill',
     label: 'Pay Bill',
     color: PlutoTheme.colors.green,
-    emoji: '✅',
+    image: require('../../../assets/icons/card-pay-bill.png'),
   },
 ];
 

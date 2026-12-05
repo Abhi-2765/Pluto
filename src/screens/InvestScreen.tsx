@@ -237,8 +237,9 @@ export function InvestScreen() {
                   >
                     <View style={styles.rowLeft}>
                       <CategoryBadge
+                        icon={emojiMeta.icon}
                         emoji={emojiMeta.emoji}
-                        color={emojiMeta.color}
+                        color={PlutoTheme.colors.gold}
                         size={40}
                         emojiSize={18}
                       />

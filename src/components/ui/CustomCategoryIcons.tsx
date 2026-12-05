@@ -19,7 +19,8 @@ export type CustomCategoryIconName =
   | 'gold-bar'
   | 'silver-coin'
   | 'ppf-shield'
-  | 'sukanya-sprout';
+  | 'sukanya-sprout'
+  | 'mutual-funds';
 
 /** Food delivery cloche with motion dashes. */
 function DeliveryBoxIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
@@ -132,7 +133,7 @@ function GoldPledgeIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: Sv
 }
 
 /** Three OHLC stock market candlesticks. */
-function CandlestickIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
+export function CandlestickIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
@@ -149,7 +150,7 @@ function CandlestickIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: S
 }
 
 /** Beveled 3D gold ingot with top gleam. */
-function GoldBarIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
+export function GoldBarIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
@@ -164,7 +165,7 @@ function GoldBarIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIc
 }
 
 /** Double-rimmed silver bullion coin with luster reflection. */
-function SilverCoinIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
+export function SilverCoinIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }: SvgIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Circle cx={12} cy={12} r={8.75} stroke={color} strokeWidth={strokeWidth} />
@@ -209,6 +210,25 @@ function SukanyaSproutIcon({ size = 20, color = '#FFFFFF', strokeWidth = 1.75 }:
   );
 }
 
+/** Stacked asset-basket layers for diversified Mutual Funds. */
+export function MutualFundsIcon({
+  size = 20,
+  color = '#FFFFFF',
+  strokeWidth = 1.75,
+}: SvgIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 3.5L20 8l-8 4.5L4 8l8-4.5zM4 12.2l8 4.5 8-4.5M4 16.4l8 4.5 8-4.5"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 export const CUSTOM_CATEGORY_ICONS: Record<
   CustomCategoryIconName,
   React.ComponentType<SvgIconProps>
@@ -225,4 +245,5 @@ export const CUSTOM_CATEGORY_ICONS: Record<
   'silver-coin': SilverCoinIcon,
   'ppf-shield': PpfShieldIcon,
   'sukanya-sprout': SukanyaSproutIcon,
+  'mutual-funds': MutualFundsIcon,
 };

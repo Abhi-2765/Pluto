@@ -7,6 +7,7 @@ import { SYSTEM_TX_META } from '@/data/mockCategories';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
   ActivityTransaction,
+  CategoryIconName,
   TransactionTone,
 } from '@/types/finance';
 
@@ -28,12 +29,16 @@ const TONE_DEFAULT_EMOJI: Record<TransactionTone, string> = {
 
 interface TransactionRowProps {
   item: ActivityTransaction;
+  icon?: CategoryIconName;
 }
 
-export function TransactionRow({ item }: TransactionRowProps) {
+export function TransactionRow({ item, icon }: TransactionRowProps) {
   const isPlaceholder = item.tone === 'neutral' && !item.emoji;
   const resolvedEmoji = item.emoji ?? TONE_DEFAULT_EMOJI[item.tone];
-  const accentColor = item.categoryColor ?? TONE_COLOR[item.tone];
+  const isInvestment = item.tone === 'investment' || item.kind === 'investment';
+  const accentColor = isInvestment
+    ? PlutoTheme.colors.gold
+    : item.categoryColor ?? TONE_COLOR[item.tone];
 
   const subtitle = (
     item.categoryName ??
@@ -46,6 +51,7 @@ export function TransactionRow({ item }: TransactionRowProps) {
       <View style={styles.leftRow}>
         {!isPlaceholder ? (
           <CategoryBadge
+            icon={icon}
             emoji={resolvedEmoji}
             color={accentColor}
             size={42}

@@ -5,6 +5,7 @@ import { FileText, Grid2x2, Paperclip, Plus, Trash2 } from 'lucide-react-native'
 
 import { CategoryModal } from '@/components/transactions/CategoryModal';
 import {
+  CategoryIcon,
   getCategoryAccentColor,
   withHexAlpha,
 } from '@/components/ui/CategoryIcon';
@@ -702,7 +703,12 @@ export function AddTransactionModal({
             ]}
           >
             {category ? (
-              <Text style={styles.heroEmoji}>{category.emoji}</Text>
+              <CategoryIcon
+                name={category.icon}
+                emoji={category.emoji}
+                size={28}
+                color={category.color}
+              />
             ) : (
               <Plus size={28} color={accentColor} strokeWidth={1.75} />
             )}
@@ -743,7 +749,12 @@ export function AddTransactionModal({
                       },
                     ]}
                   >
-                    <Text style={styles.catCircleEmoji}>{cat.emoji}</Text>
+                    <CategoryIcon
+                      name={cat.icon}
+                      emoji={cat.emoji}
+                      size={22}
+                      color={cat.color}
+                    />
                   </View>
                   <Text
                     numberOfLines={1}

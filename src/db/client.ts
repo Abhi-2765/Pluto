@@ -36,6 +36,7 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
   }
 
   await portLogOnlyInvestmentTransactions(db);
+  await updateCategoryEmojisV2(db);
 }
 
 async function portLogOnlyInvestmentTransactions(
@@ -85,6 +86,37 @@ async function portLogOnlyInvestmentTransactions(
 
     await txn.runAsync(
       `INSERT OR REPLACE INTO app_meta (key, value) VALUES ('log_only_inv_ported_v1', '1');`
+    );
+  });
+}
+
+const CATEGORY_EMOJI_UPDATES_V2: ReadonlyArray<readonly [string, string, string]> = [
+  ['Food Delivery', '🛵', '🥡'],
+  ['Mutual Funds', '🧺', '📊'],
+  ['ETFs', '📊', '🌐'],
+  ['Gold', '🪙', '🥇'],
+  ['Silver', '🥈', '⚪'],
+  ['Pension', '🪑', '📜'],
+];
+
+async function updateCategoryEmojisV2(db: SQLite.SQLiteDatabase): Promise<void> {
+  const doneRow = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = 'category_emojis_v2' LIMIT 1;"
+  );
+  if (doneRow?.value === '1') return;
+
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    for (const [name, oldEmoji, newEmoji] of CATEGORY_EMOJI_UPDATES_V2) {
+      await txn.runAsync(
+        `UPDATE categories
+         SET emoji = ?, updated_at = ?
+         WHERE name = ? AND emoji = ?;`,
+        [newEmoji, Date.now(), name, oldEmoji]
+      );
+    }
+
+    await txn.runAsync(
+      `INSERT OR REPLACE INTO app_meta (key, value) VALUES ('category_emojis_v2', '1');`
     );
   });
 }

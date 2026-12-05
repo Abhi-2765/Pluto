@@ -1,14 +1,17 @@
 import type React from 'react';
 import {
   Activity,
-  BarChart2,
-  Coins,
-  Gem,
-  Package,
-  PieChart,
+  Globe,
   ScrollText,
-  TrendingUp,
+  Wheat,
 } from 'lucide-react-native';
+
+import {
+  CandlestickIcon,
+  GoldBarIcon,
+  MutualFundsIcon,
+  SilverCoinIcon,
+} from '@/components/ui/CustomCategoryIcons';
 
 import { PlutoTheme } from '@/theme/tokens';
 import type { InvestmentCategory, InvestmentItem } from '@/types/finance';
@@ -27,17 +30,17 @@ export const INVESTMENT_CATEGORIES: readonly InvestmentCategoryMeta[] = [
   {
     category: 'Mutual Funds',
     color: PlutoTheme.colors.green,
-    Icon: PieChart,
+    Icon: MutualFundsIcon,
   },
   {
     category: 'Stocks',
     color: PlutoTheme.colors.blue,
-    Icon: TrendingUp,
+    Icon: CandlestickIcon,
   },
   {
     category: 'ETFs',
     color: '#60A5FA',
-    Icon: BarChart2,
+    Icon: Globe,
   },
   {
     category: 'Bonds',
@@ -47,12 +50,12 @@ export const INVESTMENT_CATEGORIES: readonly InvestmentCategoryMeta[] = [
   {
     category: 'Gold',
     color: PlutoTheme.colors.amber,
-    Icon: Gem,
+    Icon: GoldBarIcon,
   },
   {
     category: 'Silver',
     color: '#D4D4D8',
-    Icon: Coins,
+    Icon: SilverCoinIcon,
   },
   {
     category: 'F&O',
@@ -62,7 +65,7 @@ export const INVESTMENT_CATEGORIES: readonly InvestmentCategoryMeta[] = [
   {
     category: 'Commodities',
     color: PlutoTheme.colors.textSecondary,
-    Icon: Package,
+    Icon: Wheat,
   },
 ];
 

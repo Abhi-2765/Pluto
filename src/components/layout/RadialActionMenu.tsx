@@ -16,15 +16,18 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { Image, type ImageSource } from 'expo-image';
 import Svg, { Line, Path } from 'react-native-svg';
 
+import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { PlutoTheme } from '@/theme/tokens';
+import type { CategoryIconName } from '@/types/finance';
 
 export function getArcMetrics(count: number) {
   'worklet';
   const isPlan = count <= 2;
-  const arcRadius = isPlan ? 124 : 138;
-  const nodeRadius = 26;
+  const arcRadius = isPlan ? 128 : 146;
+  const nodeRadius = 28;
   // Arrow stops 6px before the node icon circle so it never crosses icons or circumference
   const maxArrowLength = arcRadius - nodeRadius - 6;
   const minSelectDistance = maxArrowLength * 0.5;
@@ -37,7 +40,14 @@ export interface RadialOption {
   id: string;
   label: string;
   color: string;
-  emoji: string;
+  emoji?: string;
+  image?: ImageSource;
+  iconName?: CategoryIconName;
+  Icon?: React.ComponentType<{
+    size?: number;
+    color?: string;
+    strokeWidth?: number;
+  }>;
 }
 
 export interface NodePosition {
@@ -291,7 +301,7 @@ function RadialNode({
   activeIndexSv: SharedValue<number>;
   onPress: () => void;
 }) {
-  const { emoji, color, label } = option;
+  const { emoji, color, label, image, iconName, Icon } = option;
   const tapScale = useSharedValue(1);
   const boxWidth = Math.max(72, nodeSize + 16);
 
@@ -315,8 +325,8 @@ function RadialNode({
   const circleHighlightStyle = useAnimatedStyle(() => {
     const isAct = activeIndexSv.value === index;
     return {
-      borderColor: isAct ? color : 'rgba(255, 255, 255, 0.14)',
-      borderWidth: isAct ? 1.5 : 1,
+      borderColor: isAct ? color : 'rgba(255, 255, 255, 0.22)',
+      borderWidth: 1.5,
     };
   });
 
@@ -352,7 +362,19 @@ function RadialNode({
             circleHighlightStyle,
           ]}
         >
-          <Text style={styles.nodeEmoji}>{emoji}</Text>
+          {image ? (
+            <Image
+              source={image}
+              style={styles.nodeImage}
+              contentFit="cover"
+            />
+          ) : iconName ? (
+            <CategoryIcon name={iconName} size={24} color={color} />
+          ) : Icon ? (
+            <Icon size={28} color={color} strokeWidth={2.2} />
+          ) : (
+            <Text style={styles.nodeEmoji}>{emoji}</Text>
+          )}
         </Animated.View>
       </Pressable>
       <Animated.Text
@@ -387,10 +409,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#161618',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   nodeEmoji: {
     fontSize: 22,
     lineHeight: 26,
+  },
+  nodeImage: {
+    width: '100%',
+    height: '100%',
   },
   nodeLabel: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,

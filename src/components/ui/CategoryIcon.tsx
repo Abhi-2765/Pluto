@@ -130,8 +130,10 @@ import {
 
 import {
   CUSTOM_CATEGORY_ICONS,
+  MutualFundsIcon,
   type SvgIconProps,
 } from '@/components/ui/CustomCategoryIcons';
+import { FLATICON_GLYPHS } from '@/theme/flaticonGlyphs';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
   CategoryIconName,
@@ -269,6 +271,7 @@ const ICON_COMPONENTS: Record<
   'building-complex': BuildingComplex,
   palette: Palette,
   'life-buoy': LifeBuoy,
+  'mutual-funds': MutualFundsIcon,
 };
 
 const TYPE_ACCENT_COLORS: Record<CategoryType, string> = {
@@ -305,32 +308,187 @@ export function withHexAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+export const EMOJI_TO_ICON_NAME: Record<string, CategoryIconName> = {
+  // Food & Drink
+  '🍽️': 'utensils',
+  '🛒': 'shopping-cart',
+  '🍪': 'cookie',
+  '☕': 'cup-soda',
+  '🥡': 'delivery-box',
+  '🛵': 'delivery-box',
+  '🍱': 'utensils-crossed',
+  '🍕': 'utensils',
+  '🍔': 'utensils',
+  '🍜': 'utensils',
+  '🍺': 'cup-soda',
+  '🎂': 'party-popper',
+  // Transport
+  '🚕': 'car-taxi-front',
+  '🚇': 'train-front',
+  '🚌': 'train-front',
+  '🏍️': 'motorbike',
+  '🚲': 'motorbike',
+  '⛽': 'fuel',
+  '🅿️': 'circle-parking',
+  '🛣️': 'toll-gate',
+  '✈️': 'plane',
+  '🔧': 'wrench',
+  // Housing & Utilities
+  '🏠': 'home',
+  '🔨': 'hammer',
+  '🏢': 'building',
+  '🛋️': 'sofa',
+  '🧹': 'mop-sparkles',
+  '⚡': 'zap',
+  '💡': 'lightbulb',
+  '💧': 'droplets',
+  '🔥': 'flame',
+  '📶': 'wifi',
+  '📱': 'smartphone',
+  '📺': 'repeat',
+  // Shopping
+  '🛍️': 'shopping-bag',
+  '👕': 'shirt',
+  '⌚': 'watch',
+  '✨': 'sparkles',
+  '💻': 'laptop',
+  '🎧': 'laptop',
+  '👟': 'shopping-bag',
+  '✏️': 'pencil-ruler',
+  // Health & Personal Care
+  '💊': 'pill',
+  '🩺': 'stethoscope',
+  '🧪': 'lab-flask',
+  '🏋️': 'dumbbell',
+  '💇': 'scissors',
+  '🧺': 'mutual-funds',
+  // Entertainment & Education
+  '🎬': 'film',
+  '🎵': 'film',
+  '🎮': 'gamepad-2',
+  '🎟️': 'ticket',
+  '🏆': 'trophy',
+  '🧭': 'compass',
+  '📚': 'book-open',
+  '🎓': 'graduation-cap',
+  '🏅': 'award',
+  '🖨️': 'printer',
+  // Travel & Family
+  '🏨': 'bed-double',
+  '🛂': 'stamp',
+  '📸': 'camera',
+  '🧳': 'luggage',
+  '🏝️': 'tree-palm',
+  '🎁': 'gift',
+  '🐾': 'paw-print',
+  '👶': 'baby',
+  '🏡': 'house-heart',
+  '🎉': 'party-popper',
+  '🤲': 'hand-heart',
+  // Insurance, Taxes & Misc
+  '🛡️': 'shield-check',
+  '🧾': 'tax-doc',
+  '📑': 'receipt',
+  '🚨': 'octagon-alert',
+  '🏛️': 'scale',
+  '📦': 'package',
+  '🔎': 'search-x',
+  '🔖': 'circle-dot',
+  // Income
+  '💼': 'briefcase',
+  '⏱️': 'clock',
+  '🧑‍💻': 'code-xml',
+  '📜': 'scroll-text',
+  '🏪': 'store',
+  '👑': 'crown',
+  '🪙': 'coins',
+  '💹': 'trending-up',
+  '🏦': 'landmark',
+  '📈': 'candlestick',
+  '🔑': 'key-round',
+  '🪑': 'armchair',
+  '🍀': 'clover',
+  '↩️': 'rotate-ccw',
+  '💸': 'receipt',
+  '🏷️': 'tag',
+  '💰': 'banknote-arrow-up',
+  // Transfers & Lending
+  '👛': 'wallet',
+  '💳': 'credit-card',
+  '🏧': 'banknote-arrow-down',
+  '💵': 'banknote',
+  '🌍': 'globe',
+  '🔄': 'arrow-left-right',
+  '🔐': 'vault',
+  '⚖️': 'sliders-horizontal',
+  '🏁': 'flag',
+  '📤': 'arrow-up-right',
+  '🤝': 'split',
+  '🔁': 'calendar-sync',
+  '✅': 'circle-check',
+  '🚗': 'car-front',
+  '📉': 'gauge',
+  '％': 'percent-circle',
+  '🗑️': 'file-x',
+  // Investments
+  '🚀': 'rocket',
+  '🌐': 'globe',
+  '📊': 'mutual-funds',
+  '₿': 'bitcoin',
+  '👥': 'users-round',
+  '🥇': 'gold-bar',
+  '⚪': 'silver-coin',
+  '🥈': 'silver-coin',
+  '🌾': 'wheat',
+  '🔒': 'lock-keyhole',
+  '🐷': 'piggy-bank',
+  '☂️': 'umbrella',
+  '🌱': 'sukanya-sprout',
+  '📮': 'mail-check',
+  '🏘️': 'map-pin',
+  '🏙️': 'building-complex',
+  '🎨': 'palette',
+  '🛟': 'life-buoy',
+};
+
 interface CategoryIconProps {
   name?: CategoryIconName;
   emoji?: string;
   size?: number;
   color?: string;
+  strokeWidth?: number;
 }
 
-/** Renders an emoji when available, falling back to a Lucide/SVG stroke icon. */
+/** Renders a flat Flaticon UIcon glyph (falling back to Lucide/SVG if unmapped). */
 export function CategoryIcon({
   name,
   emoji,
   size = 18,
   color = PlutoTheme.colors.textPrimary,
+  strokeWidth = 1.85,
 }: CategoryIconProps) {
-  if (emoji) {
+  const resolvedName = name ?? (emoji ? EMOJI_TO_ICON_NAME[emoji] : undefined);
+  const glyph = resolvedName ? FLATICON_GLYPHS[resolvedName] : undefined;
+  if (glyph) {
     return (
-      <Text style={{ fontSize: size, lineHeight: Math.round(size * 1.25) }}>
-        {emoji}
+      <Text
+        style={{
+          fontFamily: 'FlaticonRR',
+          fontSize: size,
+          lineHeight: Math.round(size * 1.15),
+          color,
+        }}
+      >
+        {glyph}
       </Text>
     );
   }
-  const Icon = (name ? ICON_COMPONENTS[name] : undefined) ?? CircleDot;
-  return <Icon size={size} color={color} strokeWidth={1.75} />;
+  const Icon = (resolvedName ? ICON_COMPONENTS[resolvedName] : undefined) ?? CircleDot;
+  return <Icon size={size} color={color} strokeWidth={strokeWidth} />;
 }
 
 interface CategoryBadgeProps {
+  icon?: CategoryIconName;
   emoji?: string;
   color?: string;
   size?: number;
@@ -338,15 +496,17 @@ interface CategoryBadgeProps {
   style?: ViewStyle;
 }
 
-/** Cashew-style rounded emoji badge with a soft color-tinted fill and hairline border. */
+/** Rounded flat-icon badge with a soft color-tinted fill and hairline border. */
 export function CategoryBadge({
-  emoji = '🧾',
+  icon,
+  emoji,
   color = PlutoTheme.colors.textSecondary,
   size = 42,
   emojiSize = 20,
   style,
 }: CategoryBadgeProps) {
   const radius = Math.round(size * 0.32);
+  const resolvedName = icon ?? (emoji ? EMOJI_TO_ICON_NAME[emoji] : undefined);
   return (
     <View
       style={[
@@ -361,14 +521,13 @@ export function CategoryBadge({
         style,
       ]}
     >
-      <Text
-        style={{
-          fontSize: emojiSize,
-          lineHeight: Math.round(emojiSize * 1.2),
-        }}
-      >
-        {emoji}
-      </Text>
+      <CategoryIcon
+        name={resolvedName}
+        emoji={emoji}
+        size={emojiSize}
+        color={color}
+        strokeWidth={1.85}
+      />
     </View>
   );
 }

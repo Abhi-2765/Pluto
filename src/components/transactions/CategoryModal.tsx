@@ -22,6 +22,8 @@ import {
 
 import {
   CategoryBadge,
+  CategoryIcon,
+  EMOJI_TO_ICON_NAME,
   getAccentContrastColor,
   getCategoryAccentColor,
   withHexAlpha,
@@ -30,12 +32,67 @@ import { Divider } from '@/components/ui/Divider';
 import { ExpandableSheet } from '@/components/ui/ExpandableSheet';
 import {
   CATEGORY_COLOR_PALETTE,
-  CATEGORY_EMOJIS,
   CATEGORY_PRESET_GROUPS,
 } from '@/data/mockCategories';
 import { PlutoTheme } from '@/theme/tokens';
-import type { CategoryItem, CategoryType, TxModalType } from '@/types/finance';
+import type {
+  CategoryIconName,
+  CategoryItem,
+  CategoryType,
+  TxModalType,
+} from '@/types/finance';
 import { mapTxTypeToCategoryType } from '@/utils/ledger';
+
+const PICKER_ICON_OPTIONS: readonly CategoryIconName[] = [
+  'utensils',
+  'shopping-cart',
+  'cup-soda',
+  'delivery-box',
+  'car-taxi-front',
+  'train-front',
+  'fuel',
+  'plane',
+  'home',
+  'zap',
+  'droplets',
+  'wifi',
+  'smartphone',
+  'shopping-bag',
+  'shirt',
+  'laptop',
+  'pill',
+  'stethoscope',
+  'dumbbell',
+  'film',
+  'gamepad-2',
+  'ticket',
+  'book-open',
+  'graduation-cap',
+  'gift',
+  'paw-print',
+  'party-popper',
+  'shield-check',
+  'receipt',
+  'briefcase',
+  'code-xml',
+  'store',
+  'coins',
+  'trending-up',
+  'landmark',
+  'candlestick',
+  'wallet',
+  'credit-card',
+  'arrow-left-right',
+  'split',
+  'mutual-funds',
+  'globe',
+  'gold-bar',
+  'silver-coin',
+  'wheat',
+  'piggy-bank',
+  'sparkles',
+  'tag',
+];
 
 const GRID_HORIZONTAL_PADDING = 16;
 const GRID_GAP = 10;
@@ -112,6 +169,7 @@ export function CategoryModal({
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [formName, setFormName] = useState('');
   const [formEmoji, setFormEmoji] = useState('🍽️');
+  const [formIcon, setFormIcon] = useState<CategoryIconName>('utensils');
   const [formColor, setFormColor] = useState<string>(CATEGORY_COLOR_PALETTE[0]);
 
   useEffect(() => {
@@ -193,6 +251,11 @@ export function CategoryModal({
     setEditingItemId(null);
     setFormName('');
     setFormEmoji(firstPreset?.emoji ?? '✨');
+    setFormIcon(
+      firstPreset?.icon ??
+        (firstPreset?.emoji ? EMOJI_TO_ICON_NAME[firstPreset.emoji] : undefined) ??
+        'sparkles'
+    );
     setFormColor(firstPreset?.color ?? accentColor);
     setViewMode('form');
   };
@@ -202,6 +265,7 @@ export function CategoryModal({
     setEditingItemId(item.id);
     setFormName(item.name);
     setFormEmoji(item.emoji);
+    setFormIcon(item.icon ?? EMOJI_TO_ICON_NAME[item.emoji] ?? 'circle-dot');
     setFormColor(item.color);
     setViewMode('form');
   };
@@ -245,7 +309,13 @@ export function CategoryModal({
     if (editingItemId) {
       const updated = categories.map((c) =>
         c.id === editingItemId
-          ? { ...c, name: trimmed, emoji: formEmoji, color: formColor }
+          ? {
+              ...c,
+              name: trimmed,
+              emoji: formEmoji,
+              icon: formIcon,
+              color: formColor,
+            }
           : c
       );
       onChangeCategories(updated);
@@ -259,6 +329,7 @@ export function CategoryModal({
       name: trimmed,
       type: categoryType,
       emoji: formEmoji,
+      icon: formIcon,
       color: formColor,
       groupName: 'Custom',
     };
@@ -645,6 +716,7 @@ export function CategoryModal({
                         ]}
                       >
                         <CategoryBadge
+                          icon={cat.icon}
                           emoji={cat.emoji}
                           color={tileColor}
                           size={48}
@@ -762,6 +834,7 @@ export function CategoryModal({
                             ]}
                           >
                             <CategoryBadge
+                              icon={presetItem.icon}
                               emoji={presetItem.emoji}
                               color={presetItem.color}
                               size={48}
@@ -811,6 +884,7 @@ export function CategoryModal({
           >
             <View style={styles.previewRow}>
               <CategoryBadge
+                icon={formIcon}
                 emoji={formEmoji}
                 color={formColor}
                 size={64}
@@ -861,16 +935,16 @@ export function CategoryModal({
             </View>
 
             <View style={styles.iconSection}>
-              <Text style={styles.sectionCaps}>PICK EMOJI</Text>
+              <Text style={styles.sectionCaps}>PICK ICON</Text>
               <View style={styles.iconGrid}>
-                {CATEGORY_EMOJIS.map((emojiChar) => {
-                  const selected = formEmoji === emojiChar;
+                {PICKER_ICON_OPTIONS.map((iconName) => {
+                  const selected = formIcon === iconName;
                   return (
                     <Pressable
-                      key={emojiChar}
+                      key={iconName}
                       onPress={() => {
                         void Haptics.selectionAsync();
-                        setFormEmoji(emojiChar);
+                        setFormIcon(iconName);
                       }}
                       style={[
                         styles.iconCell,
@@ -880,7 +954,15 @@ export function CategoryModal({
                         },
                       ]}
                     >
-                      <Text style={styles.emojiOption}>{emojiChar}</Text>
+                      <CategoryIcon
+                        name={iconName}
+                        size={22}
+                        color={
+                          selected
+                            ? formColor
+                            : PlutoTheme.colors.textPrimary
+                        }
+                      />
                     </Pressable>
                   );
                 })}

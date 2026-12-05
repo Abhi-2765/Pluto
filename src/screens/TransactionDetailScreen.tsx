@@ -64,6 +64,7 @@ export function TransactionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     accounts,
+    categories,
     monthTransactions,
     dayActivities,
     removeSyncedTransaction,
@@ -225,6 +226,12 @@ export function TransactionDetailScreen() {
     getCategoryAccentColor(modalType) ??
     TONE_COLOR[tx.tone];
   const resolvedEmoji = tx.emoji ?? TONE_DEFAULT_EMOJI[tx.tone];
+  const matchedCategory = categories.find(
+    (c) =>
+      (tx.categoryId && c.id === tx.categoryId) ||
+      (tx.categoryName &&
+        c.name.toLowerCase() === tx.categoryName.toLowerCase())
+  );
   const dateDisplay = formatCalendarDate(parseDateKey(tx.dateKey));
 
   const matchedAccount = tx.accountId
@@ -272,8 +279,13 @@ export function TransactionDetailScreen() {
             <View style={styles.heroTopRow}>
               <View style={styles.heroTypeRow}>
                 <CategoryBadge
+                  icon={matchedCategory?.icon}
                   emoji={resolvedEmoji}
-                  color={accentColor}
+                  color={
+                    tx.tone === 'investment' || tx.kind === 'investment'
+                      ? PlutoTheme.colors.gold
+                      : accentColor
+                  }
                   size={36}
                   emojiSize={18}
                 />

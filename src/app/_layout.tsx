@@ -96,6 +96,7 @@ export default function RootLayout() {
     PlusJakartaSans_500Medium,
     PlusJakartaSans_600SemiBold,
     PlusJakartaSans_700Bold,
+    FlaticonRR: require('../../assets/fonts/uicons-regular-rounded.ttf'),
   });
 
   useEffect(() => {

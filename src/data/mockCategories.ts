@@ -45,7 +45,7 @@ export const CATEGORY_PRESET_GROUPS: Record<
         preset('exp-groceries', 'Groceries', 'Expense', '🛒', '#F5A623', 'Food & Drink', 'shopping-cart'),
         preset('exp-snacks', 'Snacks', 'Expense', '🍪', '#FF9F43', 'Food & Drink', 'cookie'),
         preset('exp-drinks', 'Coffee & Drinks', 'Expense', '☕', '#E8C468', 'Food & Drink', 'cup-soda'),
-        preset('exp-food-delivery', 'Food Delivery', 'Expense', '🛵', '#FF4D4D', 'Food & Drink', 'delivery-box'),
+        preset('exp-food-delivery', 'Food Delivery', 'Expense', '🥡', '#FF4D4D', 'Food & Drink', 'delivery-box'),
         preset('exp-canteen', 'Canteen', 'Expense', '🍱', '#FB7185', 'Food & Drink', 'utensils-crossed'),
       ],
     },
@@ -196,7 +196,7 @@ export const CATEGORY_PRESET_GROUPS: Record<
         preset('inc-interest', 'Interest', 'Income', '🏦', '#2DD4BF', 'Returns & Passive', 'percent'),
         preset('inc-capital-gains', 'Capital Gains', 'Income', '📈', '#00E57A', 'Returns & Passive', 'trending-up'),
         preset('inc-rental', 'Rental', 'Income', '🔑', '#E8C468', 'Returns & Passive', 'key-round'),
-        preset('inc-pension', 'Pension', 'Income', '🪑', '#94A3B8', 'Returns & Passive', 'armchair'),
+        preset('inc-pension', 'Pension', 'Income', '📜', '#94A3B8', 'Returns & Passive', 'armchair'),
       ],
     },
     {
@@ -266,7 +266,7 @@ export const CATEGORY_PRESET_GROUPS: Record<
       items: [
         preset('inv-stocks', 'Stocks', 'Investment', '📈', '#2F6BFF', 'Market', 'candlestick'),
         preset('inv-ipo', 'IPO', 'Investment', '🚀', '#38BDF8', 'Market', 'rocket'),
-        preset('inv-etf', 'ETFs', 'Investment', '📊', '#60A5FA', 'Market', 'bar-chart-3'),
+        preset('inv-etf', 'ETFs', 'Investment', '🌐', '#60A5FA', 'Market', 'globe'),
         preset('inv-derivatives', 'F&O', 'Investment', '⚡', '#FF4D4D', 'Market', 'activity'),
         preset('inv-crypto', 'Crypto', 'Investment', '₿', '#F5A623', 'Market', 'bitcoin'),
         preset('inv-startup', 'Startup', 'Investment', '💡', '#E8C468', 'Market', 'lightbulb'),
@@ -276,7 +276,7 @@ export const CATEGORY_PRESET_GROUPS: Record<
     {
       groupName: 'Funds',
       items: [
-        preset('inv-mf', 'Mutual Funds', 'Investment', '🧺', '#00E57A', 'Funds', 'layers'),
+        preset('inv-mf', 'Mutual Funds', 'Investment', '📊', '#00E57A', 'Funds', 'mutual-funds'),
         preset('inv-sip', 'SIP', 'Investment', '🔁', '#2DD4BF', 'Funds', 'calendar-sync'),
         preset('inv-elss', 'ELSS Tax Saver', 'Investment', '🛡️', '#34D399', 'Funds', 'shield-half'),
         preset('inv-debt', 'Liquid Funds', 'Investment', '💧', '#38BDF8', 'Funds', 'droplet'),
@@ -285,8 +285,8 @@ export const CATEGORY_PRESET_GROUPS: Record<
     {
       groupName: 'Metals & Commodities',
       items: [
-        preset('inv-gold', 'Gold', 'Investment', '🪙', '#E8C468', 'Metals & Commodities', 'gold-bar'),
-        preset('inv-silver', 'Silver', 'Investment', '🥈', '#CBD5E1', 'Metals & Commodities', 'silver-coin'),
+        preset('inv-gold', 'Gold', 'Investment', '🥇', '#E8C468', 'Metals & Commodities', 'gold-bar'),
+        preset('inv-silver', 'Silver', 'Investment', '⚪', '#CBD5E1', 'Metals & Commodities', 'silver-coin'),
         preset('inv-commodity', 'Commodities', 'Investment', '🌾', '#FF9F43', 'Metals & Commodities', 'wheat'),
       ],
     },
@@ -409,33 +409,73 @@ export const CATEGORY_EMOJIS: string[] = Array.from(
   ])
 );
 
-/** Distinct emoji + color mapping for each investment portfolio category. */
+/** Distinct emoji + icon + color mapping for each investment portfolio category. */
 export const INVESTMENT_CATEGORY_EMOJI: Record<
   InvestmentCategory,
-  { emoji: string; color: string; categoryId: string }
+  { emoji: string; icon: CategoryIconName; color: string; categoryId: string }
 > = {
-  'Mutual Funds': { emoji: '🧺', color: '#00E57A', categoryId: 'inv-mf' },
-  Stocks: { emoji: '📈', color: '#2F6BFF', categoryId: 'inv-stocks' },
-  ETFs: { emoji: '📊', color: '#60A5FA', categoryId: 'inv-etf' },
-  Bonds: { emoji: '📜', color: '#E8C468', categoryId: 'inv-bonds' },
-  Gold: { emoji: '🪙', color: '#E8C468', categoryId: 'inv-gold' },
-  Silver: { emoji: '🥈', color: '#CBD5E1', categoryId: 'inv-silver' },
-  'F&O': { emoji: '⚡', color: '#FF4D4D', categoryId: 'inv-derivatives' },
-  Commodities: { emoji: '🌾', color: '#FF9F43', categoryId: 'inv-commodity' },
+  'Mutual Funds': {
+    emoji: '📊',
+    icon: 'mutual-funds',
+    color: '#00E57A',
+    categoryId: 'inv-mf',
+  },
+  Stocks: {
+    emoji: '📈',
+    icon: 'candlestick',
+    color: '#2F6BFF',
+    categoryId: 'inv-stocks',
+  },
+  ETFs: {
+    emoji: '🌐',
+    icon: 'globe',
+    color: '#60A5FA',
+    categoryId: 'inv-etf',
+  },
+  Bonds: {
+    emoji: '📜',
+    icon: 'file-badge',
+    color: '#E8C468',
+    categoryId: 'inv-bonds',
+  },
+  Gold: {
+    emoji: '🥇',
+    icon: 'gold-bar',
+    color: '#E8C468',
+    categoryId: 'inv-gold',
+  },
+  Silver: {
+    emoji: '⚪',
+    icon: 'silver-coin',
+    color: '#CBD5E1',
+    categoryId: 'inv-silver',
+  },
+  'F&O': {
+    emoji: '⚡',
+    icon: 'activity',
+    color: '#FF4D4D',
+    categoryId: 'inv-derivatives',
+  },
+  Commodities: {
+    emoji: '🌾',
+    icon: 'wheat',
+    color: '#FF9F43',
+    categoryId: 'inv-commodity',
+  },
 };
 
-/** Canonical system transaction emojis and colors. */
+/** Canonical system transaction icons, emojis, and colors. */
 export const SYSTEM_TX_META = {
-  expense: { emoji: '💸', color: '#FF4D4D' },
-  income: { emoji: '💰', color: '#00E57A' },
-  transfer: { emoji: '🔄', color: '#2F6BFF' },
-  lent: { emoji: '📤', color: '#F5A623' },
-  borrowed: { emoji: '🤲', color: '#FF6B6B' },
-  split: { emoji: '🤝', color: '#A78BFA' },
-  settled: { emoji: '✅', color: '#00E57A' },
-  emi: { emoji: '🔁', color: '#F5A623' },
-  cardPay: { emoji: '💳', color: '#60A5FA' },
-  adjust: { emoji: '⚖️', color: '#94A3B8' },
+  expense: { emoji: '💸', icon: 'receipt' as CategoryIconName, color: '#FF4D4D' },
+  income: { emoji: '💰', icon: 'banknote-arrow-up' as CategoryIconName, color: '#00E57A' },
+  transfer: { emoji: '🔄', icon: 'arrow-left-right' as CategoryIconName, color: '#2F6BFF' },
+  lent: { emoji: '📤', icon: 'arrow-up-right' as CategoryIconName, color: '#F5A623' },
+  borrowed: { emoji: '🤲', icon: 'arrow-down-left' as CategoryIconName, color: '#FF6B6B' },
+  split: { emoji: '🤝', icon: 'split' as CategoryIconName, color: '#A78BFA' },
+  settled: { emoji: '✅', icon: 'circle-check' as CategoryIconName, color: '#00E57A' },
+  emi: { emoji: '🔁', icon: 'calendar-check-2' as CategoryIconName, color: '#F5A623' },
+  cardPay: { emoji: '💳', icon: 'credit-card' as CategoryIconName, color: '#60A5FA' },
+  adjust: { emoji: '⚖️', icon: 'sliders-horizontal' as CategoryIconName, color: '#94A3B8' },
 } as const;
 
 /** Legacy export kept for backwards compatibility. */

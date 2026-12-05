@@ -18,6 +18,7 @@ import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
 import { INVESTMENT_CATEGORIES } from '@/data/mockInvest';
 import { useAccounts } from '@/hooks/useAccounts';
 import type { HoldingCreateInput } from '@/hooks/useInvestments';
+import { PlutoTheme } from '@/theme/tokens';
 import type { InvestmentCategory, InvestmentItem } from '@/types/finance';
 
 const NAME_MAX = 28;
@@ -184,8 +185,9 @@ export function InvestModal({
         }}
         leftSlot={
           <CategoryBadge
+            icon={catMeta.icon}
             emoji={catMeta.emoji}
-            color={catMeta.color}
+            color={PlutoTheme.colors.gold}
             size={56}
             emojiSize={26}
           />

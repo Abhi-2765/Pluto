@@ -404,7 +404,8 @@ export type CategoryIconName =
   | 'map-pin'
   | 'building-complex'
   | 'palette'
-  | 'life-buoy';
+  | 'life-buoy'
+  | 'mutual-funds';
 
 export interface CategoryItem {
   id: string;
