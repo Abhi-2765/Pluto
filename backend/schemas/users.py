@@ -11,13 +11,13 @@ class User(BaseModel):
 
 class UserCreate(User):
     biometric_enabled: bool
-    pin: str = Field(default=None, min_length=4, max_length=4, pattern=r"^\d+$")
+    pin: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d+$")
     created_at: int = Field(default_factory=get_timestamp)
     updated_at: int = Field(default_factory=get_timestamp)
 
 class UserUpdate(User):
     biometric_enabled: bool
-    pin: str = Field(default=None, min_length=4, max_length=4, pattern=r"^\d+$")
+    pin: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d+$")
     updated_at: int = Field(default_factory=get_timestamp)
 
 class UserResponse(User):

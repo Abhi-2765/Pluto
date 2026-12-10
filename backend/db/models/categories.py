@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, ForeignKey, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Text, Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.session import Base
@@ -23,14 +23,7 @@ class Category(Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    type: Mapped[CategoryType] = mapped_column(
-        Text,
-        CheckConstraint(
-            "type IN ('Expense', 'Income', 'Transfer', 'Lending', 'Investment')",
-            name="category_type_check",
-        ),
-        nullable=False,
-    )
+    type: Mapped[CategoryType] = mapped_column(SQLEnum(CategoryType), default=CategoryType.EXPENSE)
     emoji: Mapped[str] = mapped_column(Text, nullable=False)
     color: Mapped[str] = mapped_column(Text, nullable=False)
     group_name: Mapped[str | None] = mapped_column(Text, nullable=True)
