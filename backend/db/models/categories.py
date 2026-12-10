@@ -35,10 +35,6 @@ class Category(Base):
     color: Mapped[str] = mapped_column(Text, nullable=False)
     group_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(nullable=False, default=0)
-    is_archived: Mapped[int] = mapped_column(
-        CheckConstraint("is_archived IN (0, 1)", name="is_archived_check"),
-        nullable=False,
-        default=0,
-    )
+    is_archived: Mapped[bool] = mapped_column(nullable=False, default=False)
     created_at: Mapped[int] = mapped_column(nullable=False)
     updated_at: Mapped[int] = mapped_column(nullable=False)
