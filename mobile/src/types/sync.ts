@@ -34,12 +34,11 @@ export interface PlutoBackupPayload {
     goals: Record<string, unknown>[];
     loans: Record<string, unknown>[];
     loan_payments: Record<string, unknown>[];
-    lending_friends: Record<string, unknown>[];
-    split_entries: Record<string, unknown>[];
-    lending_groups: Record<string, unknown>[];
-    lending_group_members: Record<string, unknown>[];
+    friends: Record<string, unknown>[];
+    splits_friends: Record<string, unknown>[];
+    friends_group: Record<string, unknown>[];
+    group_members: Record<string, unknown>[];
     group_expenses: Record<string, unknown>[];
-    group_expense_shares: Record<string, unknown>[];
     transactions: Record<string, unknown>[];
     attachments: Record<string, unknown>[];
   };

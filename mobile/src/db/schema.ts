@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_meta (
@@ -184,75 +184,70 @@ CREATE INDEX IF NOT EXISTS idx_loans_user
 CREATE INDEX IF NOT EXISTS idx_loan_payments_loan
   ON loan_payments(loan_id, paid_date DESC);
 
-CREATE TABLE IF NOT EXISTS lending_friends (
+CREATE TABLE IF NOT EXISTS friends (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id   TEXT    NOT NULL UNIQUE,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  name        TEXT    NOT NULL,
-  balance     INTEGER NOT NULL DEFAULT 0,
+  friend_id   INTEGER NULL     REFERENCES users(id) ON DELETE SET NULL,
+  name        TEXT    NULL,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  CHECK (friend_id IS NOT NULL OR (name IS NOT NULL AND length(trim(name)) > 0))
 );
 
-CREATE TABLE IF NOT EXISTS split_entries (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  public_id   TEXT    NOT NULL UNIQUE,
-  friend_id   INTEGER NOT NULL REFERENCES lending_friends(id) ON DELETE CASCADE,
-  category_id INTEGER NULL     REFERENCES categories(id) ON DELETE SET NULL,
-  title       TEXT    NOT NULL,
-  direction   TEXT    NOT NULL CHECK(direction IN ('owed_to_you','you_owe','settlement')),
-  amount      INTEGER NOT NULL CHECK(amount > 0),
-  your_share  INTEGER NULL     CHECK(your_share >= 0),
-  account_id  INTEGER NULL     REFERENCES bank_accounts(id) ON DELETE SET NULL,
-  tx_date     TEXT    NOT NULL,
-  note        TEXT    NULL,
-  created_at  INTEGER NOT NULL
+CREATE INDEX IF NOT EXISTS idx_friends_user
+  ON friends(user_id) WHERE is_archived = 0;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_friends_linked_user
+  ON friends(user_id, friend_id) WHERE friend_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS splits_friends (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  public_id      TEXT    NOT NULL UNIQUE,
+  user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  friend_id      INTEGER NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+  category_id    INTEGER NULL     REFERENCES categories(id) ON DELETE SET NULL,
+  title          TEXT    NOT NULL,
+  paid_by        TEXT    NOT NULL CHECK(paid_by IN ('user','friend')),
+  amount         INTEGER NOT NULL CHECK(amount > 0),
+  user_share_pct REAL    NOT NULL DEFAULT 50 CHECK(user_share_pct >= 0 AND user_share_pct <= 100),
+  settled        INTEGER NOT NULL DEFAULT 0 CHECK(settled IN (0, 1)),
+  account_id     INTEGER NULL     REFERENCES bank_accounts(id) ON DELETE SET NULL,
+  tx_date        TEXT    NOT NULL,
+  note           TEXT    NULL,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS lending_groups (
+CREATE TABLE IF NOT EXISTS friends_group (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id   TEXT    NOT NULL UNIQUE,
-  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name        TEXT    NOT NULL,
   initials    TEXT    NOT NULL,
-  total_spent INTEGER NOT NULL DEFAULT 0,
-  balance     INTEGER NOT NULL DEFAULT 0,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS lending_group_members (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  group_id  INTEGER NOT NULL REFERENCES lending_groups(id) ON DELETE CASCADE,
-  friend_id INTEGER NOT NULL REFERENCES lending_friends(id) ON DELETE CASCADE,
-  balance   INTEGER NOT NULL DEFAULT 0,
-  UNIQUE(group_id, friend_id)
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id INTEGER NOT NULL REFERENCES friends_group(id) ON DELETE CASCADE,
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (group_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS group_expenses (
-  id                INTEGER PRIMARY KEY AUTOINCREMENT,
-  public_id         TEXT    NOT NULL UNIQUE,
-  group_id          INTEGER NOT NULL REFERENCES lending_groups(id) ON DELETE CASCADE,
-  category_id       INTEGER NULL     REFERENCES categories(id) ON DELETE SET NULL,
-  title             TEXT    NOT NULL,
-  paid_by_friend_id INTEGER NULL     REFERENCES lending_friends(id) ON DELETE SET NULL,
-  total_paid        INTEGER NOT NULL CHECK(total_paid > 0),
-  your_share        INTEGER NOT NULL DEFAULT 0,
-  your_impact       INTEGER NOT NULL,
-  involved          INTEGER NOT NULL DEFAULT 1 CHECK(involved IN (0, 1)),
-  tx_date           TEXT    NOT NULL,
-  note              TEXT    NULL,
-  created_at        INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS group_expense_shares (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  expense_id INTEGER NOT NULL REFERENCES group_expenses(id) ON DELETE CASCADE,
-  friend_id  INTEGER NULL     REFERENCES lending_friends(id) ON DELETE SET NULL,
-  is_you     INTEGER NOT NULL DEFAULT 0 CHECK(is_you IN (0, 1)),
-  amount     INTEGER NOT NULL CHECK(amount >= 0)
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  public_id       TEXT    NOT NULL UNIQUE,
+  group_id        INTEGER NOT NULL REFERENCES friends_group(id) ON DELETE CASCADE,
+  category_id     INTEGER NULL     REFERENCES categories(id) ON DELETE SET NULL,
+  title           TEXT    NOT NULL,
+  paid_by_user_id INTEGER NULL     REFERENCES users(id) ON DELETE SET NULL,
+  total_paid      INTEGER NOT NULL CHECK(total_paid > 0),
+  split_json      TEXT    NOT NULL,
+  tx_date         TEXT    NOT NULL,
+  note            TEXT    NULL,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS transactions (

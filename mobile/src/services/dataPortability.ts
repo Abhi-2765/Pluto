@@ -83,12 +83,11 @@ export async function exportUserSnapshot(
     goals,
     loans,
     loan_payments,
-    lending_friends,
-    split_entries,
-    lending_groups,
-    lending_group_members,
+    friends,
+    splits_friends,
+    friends_group,
+    group_members,
     group_expenses,
-    group_expense_shares,
     transactions,
     attachments,
   ] = await Promise.all([
@@ -133,36 +132,33 @@ export async function exportUserSnapshot(
       [uid]
     ),
     db.getAllAsync<Record<string, unknown>>(
-      'SELECT * FROM lending_friends WHERE user_id = ?;',
+      'SELECT * FROM friends WHERE user_id = ?;',
       [uid]
     ),
     db.getAllAsync<Record<string, unknown>>(
-      `SELECT se.* FROM split_entries se
-       JOIN lending_friends lf ON lf.id = se.friend_id
-       WHERE lf.user_id = ?;`,
+      'SELECT * FROM splits_friends WHERE user_id = ?;',
       [uid]
     ),
     db.getAllAsync<Record<string, unknown>>(
-      'SELECT * FROM lending_groups WHERE user_id = ?;',
+      `SELECT fg.* FROM friends_group fg
+       JOIN group_members gm ON gm.group_id = fg.id
+       WHERE gm.user_id = ?;`,
       [uid]
     ),
     db.getAllAsync<Record<string, unknown>>(
-      `SELECT lgm.* FROM lending_group_members lgm
-       JOIN lending_groups lg ON lg.id = lgm.group_id
-       WHERE lg.user_id = ?;`,
+      `SELECT gm.* FROM group_members gm
+       WHERE EXISTS (
+         SELECT 1 FROM group_members gm2
+         WHERE gm2.group_id = gm.group_id AND gm2.user_id = ?
+       );`,
       [uid]
     ),
     db.getAllAsync<Record<string, unknown>>(
       `SELECT ge.* FROM group_expenses ge
-       JOIN lending_groups lg ON lg.id = ge.group_id
-       WHERE lg.user_id = ?;`,
-      [uid]
-    ),
-    db.getAllAsync<Record<string, unknown>>(
-      `SELECT ges.* FROM group_expense_shares ges
-       JOIN group_expenses ge ON ge.id = ges.expense_id
-       JOIN lending_groups lg ON lg.id = ge.group_id
-       WHERE lg.user_id = ?;`,
+       WHERE EXISTS (
+         SELECT 1 FROM group_members gm
+         WHERE gm.group_id = ge.group_id AND gm.user_id = ?
+       );`,
       [uid]
     ),
     db.getAllAsync<Record<string, unknown>>(
@@ -195,12 +191,11 @@ export async function exportUserSnapshot(
       goals,
       loans,
       loan_payments,
-      lending_friends,
-      split_entries,
-      lending_groups,
-      lending_group_members,
+      friends,
+      splits_friends,
+      friends_group,
+      group_members,
       group_expenses,
-      group_expense_shares,
       transactions,
       attachments,
     },
@@ -235,8 +230,12 @@ export async function restoreUserSnapshot(
     // Delete user-owned root tables; ON DELETE CASCADE clears child rows.
     await txn.runAsync('DELETE FROM attachments WHERE user_id = ?;', [userId]);
     await txn.runAsync('DELETE FROM transactions WHERE user_id = ?;', [userId]);
-    await txn.runAsync('DELETE FROM lending_groups WHERE user_id = ?;', [userId]);
-    await txn.runAsync('DELETE FROM lending_friends WHERE user_id = ?;', [userId]);
+    await txn.runAsync(
+      `DELETE FROM friends_group
+       WHERE id IN (SELECT group_id FROM group_members WHERE user_id = ?);`,
+      [userId]
+    );
+    await txn.runAsync('DELETE FROM friends WHERE user_id = ?;', [userId]);
     await txn.runAsync('DELETE FROM loans WHERE user_id = ?;', [userId]);
     await txn.runAsync('DELETE FROM goals WHERE user_id = ?;', [userId]);
     await txn.runAsync('DELETE FROM holdings WHERE user_id = ?;', [userId]);
@@ -454,16 +453,16 @@ export async function restoreUserSnapshot(
     }
 
     const friendMap = new Map<number, number>();
-    for (const r of t.lending_friends ?? []) {
+    for (const r of t.friends ?? []) {
       const res = await txn.runAsync(
-        `INSERT INTO lending_friends
-         (public_id, user_id, name, balance, is_archived, created_at, updated_at)
+        `INSERT INTO friends
+         (public_id, user_id, friend_id, name, is_archived, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?);`,
         [
           val(r.public_id),
           userId,
+          val(r.friend_id),
           val(r.name),
-          val(r.balance),
           val(r.is_archived),
           val(r.created_at),
           val(r.updated_at),
@@ -472,42 +471,42 @@ export async function restoreUserSnapshot(
       if (typeof r.id === 'number') friendMap.set(r.id, res.lastInsertRowId);
     }
 
-    for (const r of t.split_entries ?? []) {
+    for (const r of t.splits_friends ?? []) {
       const friendId = remapId(friendMap, r.friend_id);
       if (!friendId) continue;
       await txn.runAsync(
-        `INSERT INTO split_entries
-         (public_id, friend_id, category_id, title, direction, amount, your_share, account_id, tx_date, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        `INSERT INTO splits_friends
+         (public_id, user_id, friend_id, category_id, title, paid_by, amount, user_share_pct, settled, account_id, tx_date, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           val(r.public_id),
+          userId,
           friendId,
           remapId(categoryMap, r.category_id),
           val(r.title),
-          val(r.direction),
+          val(r.paid_by),
           val(r.amount),
-          val(r.your_share),
+          val(r.user_share_pct ?? 50),
+          val(r.settled ?? 0),
           remapId(accountMap, r.account_id),
           val(r.tx_date),
           val(r.note),
           val(r.created_at),
+          val(r.updated_at ?? r.created_at),
         ]
       );
     }
 
     const groupMap = new Map<number, number>();
-    for (const r of t.lending_groups ?? []) {
+    for (const r of t.friends_group ?? []) {
       const res = await txn.runAsync(
-        `INSERT INTO lending_groups
-         (public_id, user_id, name, initials, total_spent, balance, is_archived, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        `INSERT INTO friends_group
+         (public_id, name, initials, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?);`,
         [
           val(r.public_id),
-          userId,
           val(r.name),
           val(r.initials),
-          val(r.total_spent),
-          val(r.balance),
           val(r.is_archived),
           val(r.created_at),
           val(r.updated_at),
@@ -516,14 +515,13 @@ export async function restoreUserSnapshot(
       if (typeof r.id === 'number') groupMap.set(r.id, res.lastInsertRowId);
     }
 
-    for (const r of t.lending_group_members ?? []) {
+    for (const r of t.group_members ?? []) {
       const groupId = remapId(groupMap, r.group_id);
-      const friendId = remapId(friendMap, r.friend_id);
-      if (!groupId || !friendId) continue;
+      if (!groupId || typeof r.user_id !== 'number') continue;
       await txn.runAsync(
-        `INSERT INTO lending_group_members (group_id, friend_id, balance)
-         VALUES (?, ?, ?);`,
-        [groupId, friendId, val(r.balance)]
+        `INSERT OR IGNORE INTO group_members (group_id, user_id)
+         VALUES (?, ?);`,
+        [groupId, r.user_id]
       );
     }
 
@@ -533,36 +531,25 @@ export async function restoreUserSnapshot(
       if (!groupId) continue;
       const res = await txn.runAsync(
         `INSERT INTO group_expenses
-         (public_id, group_id, category_id, title, paid_by_friend_id, total_paid, your_share, your_impact, involved, tx_date, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+         (public_id, group_id, category_id, title, paid_by_user_id, total_paid, split_json, tx_date, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
         [
           val(r.public_id),
           groupId,
           remapId(categoryMap, r.category_id),
           val(r.title),
-          remapId(friendMap, r.paid_by_friend_id),
+          val(r.paid_by_user_id),
           val(r.total_paid),
-          val(r.your_share),
-          val(r.your_impact),
-          val(r.involved),
+          val(r.split_json ?? '{}'),
           val(r.tx_date),
           val(r.note),
           val(r.created_at),
+          val(r.updated_at ?? r.created_at),
         ]
       );
       if (typeof r.id === 'number') {
         groupExpenseMap.set(r.id, res.lastInsertRowId);
       }
-    }
-
-    for (const r of t.group_expense_shares ?? []) {
-      const expenseId = remapId(groupExpenseMap, r.expense_id);
-      if (!expenseId) continue;
-      await txn.runAsync(
-        `INSERT INTO group_expense_shares (expense_id, friend_id, is_you, amount)
-         VALUES (?, ?, ?, ?);`,
-        [expenseId, remapId(friendMap, r.friend_id), val(r.is_you), val(r.amount)]
-      );
     }
 
     const txMap = new Map<number, number>();
