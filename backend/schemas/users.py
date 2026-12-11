@@ -1,4 +1,5 @@
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
 from helpers.timestamp import get_timestamp
 
 
@@ -15,12 +16,18 @@ class UserCreate(User):
     created_at: int = Field(default_factory=get_timestamp)
     updated_at: int = Field(default_factory=get_timestamp)
 
-class UserUpdate(User):
-    biometric_enabled: bool
+
+class UserUpdate(BaseModel):
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, pattern=r"^\d{10}$", min_length=10, max_length=10)
+    biometric_enabled: bool | None = None
     pin: str | None = Field(default=None, min_length=4, max_length=4, pattern=r"^\d+$")
     updated_at: int = Field(default_factory=get_timestamp)
 
+
 class UserResponse(User):
+    model_config = ConfigDict(from_attributes=True)
+
     biometric_enabled: bool
     created_at: int = Field(default_factory=get_timestamp)
     updated_at: int = Field(default_factory=get_timestamp)

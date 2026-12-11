@@ -11,7 +11,7 @@ class TxType(StrEnum):
     SIP = "SIP"
 
 class HoldingTransaction(Base):
-    __tablename_ = "holding_transaction"
+    __tablename__ = "holding_transaction"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     public_id: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
