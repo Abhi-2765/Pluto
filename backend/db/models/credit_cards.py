@@ -28,3 +28,7 @@ class CreditCards(Base):
     is_archived: Mapped[bool] = mapped_column(default=False, nullable=False)
     created_at: Mapped[int] = mapped_column(nullable=False)
     updated_at: Mapped[int] = mapped_column(nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("outstanding <= credit_limit", name="limit and outstanding check"),
+    )
