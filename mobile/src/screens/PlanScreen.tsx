@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { type Href, router } from 'expo-router';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
@@ -25,12 +26,13 @@ export function PlanScreen() {
 
   useEffect(() => {
     return registerHandler('plan', (selectedId) => {
-      if (selectedId === 'budget' || selectedId === 'goal') {
-        setModalMode(selectedId);
-      } else {
-        setModalMode(filter === 'Budgets' ? 'budget' : 'goal');
-      }
-      setModalOpen(true);
+      const mode =
+        selectedId === 'budget' || selectedId === 'goal'
+          ? selectedId
+          : filter === 'Budgets'
+            ? 'budget'
+            : 'goal';
+      router.push(`/add?type=plan&mode=${mode}` as Href);
     });
   }, [registerHandler, filter]);
 

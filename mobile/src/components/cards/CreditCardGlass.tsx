@@ -18,7 +18,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import {
   formatOrdinalDay,
   getLimitLeftColor,
-} from '@/data/mockCreditCards';
+} from '@/utils/creditCards';
 import { PlutoTheme } from '@/theme/tokens';
 import type { CardNetwork, CreditCardItem } from '@/types/finance';
 
@@ -27,9 +27,10 @@ const NETWORK_AURA_COLOR: Record<CardNetwork, string> = {
   Mastercard: PlutoTheme.colors.red,
   Amex: PlutoTheme.colors.blue,
   RuPay: '#FFFFFF',
+  Other: PlutoTheme.colors.textSecondary,
 };
 
-const NETWORK_IMAGE: Record<CardNetwork, ImageSource> = {
+const NETWORK_IMAGE: Partial<Record<CardNetwork, ImageSource>> = {
   Visa: require('../../../assets/images/visa.png'),
   Mastercard: require('../../../assets/images/mastercard.png'),
   Amex: require('../../../assets/images/amex.png'),
@@ -145,16 +146,20 @@ export function CreditCardGlass({ card, onPress }: CreditCardGlassProps) {
             </View>
           </View>
 
-          <Image
-            source={NETWORK_IMAGE[card.network]}
-            style={
-              card.network === 'RuPay'
-                ? styles.rupayNetworkLogo
-                : styles.networkLogo
-            }
-            contentFit="contain"
-            accessibilityLabel={card.network}
-          />
+          {NETWORK_IMAGE[card.network] ? (
+            <Image
+              source={NETWORK_IMAGE[card.network]}
+              style={
+                card.network === 'RuPay'
+                  ? styles.rupayNetworkLogo
+                  : styles.networkLogo
+              }
+              contentFit="contain"
+              accessibilityLabel={card.network}
+            />
+          ) : (
+            <Text style={styles.otherNetworkText}>OTHER</Text>
+          )}
         </View>
 
         {/* Masked Card Digits */}
@@ -269,6 +274,12 @@ const styles = StyleSheet.create({
     fontVariant: PlutoTheme.typography.amount.fontVariant,
     color: 'rgba(255, 255, 255, 0.76)',
     paddingTop: 2,
+  },
+  otherNetworkText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 12,
+    letterSpacing: 1.2,
+    color: PlutoTheme.colors.textSecondary,
   },
   metricsRow: {
     flexDirection: 'row',

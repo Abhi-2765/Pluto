@@ -7,8 +7,8 @@ import React, {
 } from 'react';
 
 import type { SplitSubmitPayload } from '@/components/lending/SplitModal';
-import { SYSTEM_TX_META } from '@/data/mockCategories';
-import { makeInitials } from '@/data/mockLending';
+import { SYSTEM_TX_META } from '@/utils/categories';
+import { makeInitials } from '@/utils/lending';
 import {
   addGroupExpenseDb,
   addSplitEntryDb,

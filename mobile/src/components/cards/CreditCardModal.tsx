@@ -13,13 +13,13 @@ import {
   SheetDeleteButton,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { getLimitLeftColor } from '@/data/mockCreditCards';
+import { getLimitLeftColor } from '@/utils/creditCards';
 import { formatINR } from '@/theme/tokens';
 import type { CardNetwork, CreditCardItem } from '@/types/finance';
 import { clampDay } from '@/utils/ledger';
 
 const CARD_NAME_MAX = 20;
-const NETWORKS: readonly CardNetwork[] = ['Visa', 'Mastercard', 'RuPay', 'Amex'];
+const NETWORKS: readonly CardNetwork[] = ['Visa', 'Mastercard', 'RuPay', 'Amex', 'Other'];
 
 export type CreditCardInput = Omit<CreditCardItem, 'id' | 'last4'>;
 

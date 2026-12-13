@@ -41,7 +41,7 @@ import {
   RuledSheet,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { makeInitials } from '@/data/mockLending';
+import { makeInitials } from '@/utils/lending';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useLending } from '@/hooks/useLending';
 import { formatINR, PlutoTheme } from '@/theme/tokens';

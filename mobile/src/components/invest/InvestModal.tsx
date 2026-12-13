@@ -14,8 +14,8 @@ import {
   SheetDeleteButton,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
-import { INVESTMENT_CATEGORIES } from '@/data/mockInvest';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/utils/categories';
+import { INVESTMENT_CATEGORIES } from '@/utils/investments';
 import { useAccounts } from '@/hooks/useAccounts';
 import type { HoldingCreateInput } from '@/hooks/useInvestments';
 import { PlutoTheme } from '@/theme/tokens';

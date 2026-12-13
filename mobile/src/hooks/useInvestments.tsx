@@ -6,7 +6,7 @@ import React, {
   useState,
 } from 'react';
 
-import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/utils/categories';
 import {
   addHoldingTxDb,
   archiveHoldingDb,

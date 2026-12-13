@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +22,10 @@ import {
 } from 'lucide-react-native';
 
 import {
+  CompactGlossyFooter,
+  GlossDarkBox,
+} from '@/components/add/GlossyAddPrimitives';
+import {
   CategoryBadge,
   CategoryIcon,
   EMOJI_TO_ICON_NAME,
@@ -30,10 +35,6 @@ import {
 } from '@/components/ui/CategoryIcon';
 import { Divider } from '@/components/ui/Divider';
 import { ExpandableSheet } from '@/components/ui/ExpandableSheet';
-import {
-  CATEGORY_COLOR_PALETTE,
-  CATEGORY_PRESET_GROUPS,
-} from '@/data/mockCategories';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
   CategoryIconName,
@@ -41,6 +42,10 @@ import type {
   CategoryType,
   TxModalType,
 } from '@/types/finance';
+import {
+  CATEGORY_COLOR_PALETTE,
+  CATEGORY_PRESET_GROUPS,
+} from '@/utils/categories';
 import { mapTxTypeToCategoryType } from '@/utils/ledger';
 
 const PICKER_ICON_OPTIONS: readonly CategoryIconName[] = [
@@ -143,6 +148,10 @@ export function CategoryModal({
   onClose,
 }: CategoryModalProps) {
   const { width: windowWidth } = useWindowDimensions();
+  const fourColTileSize = useMemo(() => {
+    const usable = windowWidth - 40 - 12 * 3;
+    return Math.floor(usable / 4);
+  }, [windowWidth]);
 
   const tileWidth = useMemo(() => {
     const usable =
@@ -157,6 +166,8 @@ export function CategoryModal({
   const accentTint = withHexAlpha(accentColor, 0.14);
 
   const [viewMode, setViewMode] = useState<ModalViewMode>('grid');
+  const [pendingId, setPendingId] = useState<string | undefined>(selectedId);
+  const [gridSearchOpen, setGridSearchOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [focusedEditId, setFocusedEditId] = useState<string | null>(null);
 
@@ -175,6 +186,8 @@ export function CategoryModal({
   useEffect(() => {
     if (visible) {
       setViewMode('grid');
+      setGridSearchOpen(false);
+      setPendingId(selectedId);
       setEditMode(false);
       setFocusedEditId(null);
       setEditingItemId(null);
@@ -405,6 +418,19 @@ export function CategoryModal({
               {editMode ? 'Done' : 'Edit'}
             </Text>
           </Pressable>
+        ) : viewMode === 'presets' ? (
+          <Pressable
+            onPress={openCreateForm}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Create custom category"
+            style={({ pressed }) => [
+              styles.headerPlusCircle,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Plus size={18} color="#F2F2F2" strokeWidth={2} />
+          </Pressable>
         ) : (
           <View style={styles.headerSpacer} />
         )}
@@ -413,63 +439,7 @@ export function CategoryModal({
     </>
   );
 
-  const subHeaderNode =
-    viewMode === 'presets' || (viewMode === 'form' && !editingItemId) ? (
-      <>
-        <View style={styles.modeSwitchRow}>
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setViewMode('presets');
-              setActiveGroup('All');
-            }}
-            style={[
-              styles.modePill,
-              viewMode === 'presets' && {
-                borderColor: accentColor,
-                backgroundColor: accentTint,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.modePillText,
-                viewMode === 'presets' && {
-                  fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-                  color: accentColor,
-                },
-              ]}
-            >
-              From presets
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={openCreateForm}
-            style={[
-              styles.modePill,
-              viewMode === 'form' && {
-                borderColor: accentColor,
-                backgroundColor: accentTint,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.modePillText,
-                viewMode === 'form' && {
-                  fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-                  color: accentColor,
-                },
-              ]}
-            >
-              Create custom
-            </Text>
-          </Pressable>
-        </View>
-        <Divider />
-      </>
-    ) : null;
+  const subHeaderNode = null;
 
   const renderSearchAndGroups = (snapToFullScreen: () => void) => (
     <View style={styles.filterHeader}>
@@ -631,59 +601,91 @@ export function CategoryModal({
         </View>
       </>
     ) : viewMode === 'presets' ? (
-      <>
-        <Divider />
-        <View style={styles.presetsFooter}>
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setViewMode('grid');
-              setActiveGroup('All');
-              setSearchQuery('');
-            }}
-            style={[styles.donePresetsBtn, { backgroundColor: accentColor }]}
-          >
-            <Text style={[styles.donePresetsBtnText, { color: contrastColor }]}>
-              Done
-            </Text>
-          </Pressable>
-        </View>
-      </>
+      <CompactGlossyFooter
+        label="Done"
+        onPress={() => {
+          setViewMode('grid');
+          setActiveGroup('All');
+          setSearchQuery('');
+        }}
+        accentColor="#22C55E"
+        textColor="#0A0A0B"
+      />
     ) : null;
 
-  return (
-    <ExpandableSheet
-      visible={visible}
-      onClose={onClose}
-      onRequestClose={handleBack}
-      initialRatio={0.76}
-      header={headerNode}
-      subHeader={subHeaderNode}
-      footer={footerNode}
-    >
-      {({ onContentScroll, snapToFullScreen }) => {
-        if (viewMode === 'grid') {
-          return (
+  if (viewMode === 'grid') {
+    const q = deferredSearch.trim().toLowerCase();
+    const visibleCategories = q
+      ? tabCategories.filter((c) => c.name.toLowerCase().includes(q))
+      : tabCategories.slice(0, 15);
+    const activePendingCat =
+      tabCategories.find((c) => c.id === pendingId) ?? tabCategories[0];
+
+    return (
+      <Modal
+        visible={visible}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={handleBack}
+      >
+        <View style={styles.compactBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <View style={styles.compactCard}>
+            <View style={styles.sheetTopEdge} pointerEvents="none" />
+            <View style={styles.dragHandleWrap}>
+              <View style={styles.dragHandle} />
+            </View>
+
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetHeaderTitle}>Select category</Text>
+              <Pressable
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setGridSearchOpen((prev) => {
+                    if (prev) setSearchQuery('');
+                    return !prev;
+                  });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Search categories"
+                style={({ pressed }) => [pressed && styles.pressed]}
+              >
+                <GlossDarkBox borderRadius={12} style={styles.searchSquareBtn}>
+                  <Search size={18} color="#F2F2F2" strokeWidth={1.75} />
+                </GlossDarkBox>
+              </Pressable>
+            </View>
+
+            {gridSearchOpen ? (
+              <View style={styles.inlineSearchWrap}>
+                <TextInput
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search categories..."
+                  placeholderTextColor="#8A8A8F"
+                  autoFocus
+                  style={styles.inlineSearchInput}
+                />
+              </View>
+            ) : null}
+
             <ScrollView
-              style={styles.bodyScroll}
-              contentContainerStyle={styles.gridScrollContent}
+              style={styles.compactScroll}
+              contentContainerStyle={styles.fourColScrollContent}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              onScroll={onContentScroll}
-              scrollEventThrottle={16}
             >
-              {renderSearchAndGroups(snapToFullScreen)}
-
-              <View style={styles.squareGrid}>
-                {filteredGridCategories.map((cat) => {
-                  const isSelected = !editMode && selectedId === cat.id;
+              <View style={styles.fourColGrid}>
+                {visibleCategories.map((cat) => {
+                  const isSelected = !editMode && activePendingCat?.id === cat.id;
                   const isFocused = editMode && focusedEditId === cat.id;
                   const tileColor = cat.color || accentColor;
 
                   return (
                     <View
                       key={cat.id}
-                      style={{ width: tileWidth, height: tileHeight }}
+                      style={{ width: fourColTileSize, alignItems: 'center' }}
                     >
                       <Pressable
                         onPress={() => {
@@ -693,7 +695,7 @@ export function CategoryModal({
                               prev === cat.id ? null : cat.id
                             );
                           } else {
-                            onSelect(cat);
+                            setPendingId(cat.id);
                           }
                         }}
                         onLongPress={() => {
@@ -704,29 +706,52 @@ export function CategoryModal({
                           setFocusedEditId(cat.id);
                         }}
                         accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
                         accessibilityLabel={cat.name}
                         style={({ pressed }) => [
-                          styles.squareTile,
-                          isSelected && {
-                            borderColor: tileColor,
-                            backgroundColor: withHexAlpha(tileColor, 0.16),
-                          },
-                          isFocused && styles.squareTileFocused,
+                          styles.tileOuter,
                           pressed && styles.pressed,
                         ]}
                       >
-                        <CategoryBadge
-                          icon={cat.icon}
-                          emoji={cat.emoji}
-                          color={tileColor}
-                          size={48}
-                          emojiSize={26}
-                        />
+                        <View style={styles.squircleWrap}>
+                          <GlossDarkBox
+                            borderRadius={18}
+                            style={[
+                              styles.squircleBox,
+                              {
+                                width: fourColTileSize,
+                                height: fourColTileSize,
+                              },
+                              isSelected && styles.squircleSelected,
+                              isFocused && styles.squareTileFocused,
+                            ]}
+                          >
+                            <View style={styles.calmIconWrap}>
+                              <CategoryIcon
+                                categoryId={cat.id}
+                                name={cat.icon}
+                                emoji={cat.emoji}
+                                color={tileColor}
+                                size={50}
+                              />
+                            </View>
+                          </GlossDarkBox>
+
+                          {isSelected ? (
+                            <View style={styles.emeraldCheckBadge}>
+                              <Check size={11} color="#0A0A0B" strokeWidth={3} />
+                            </View>
+                          ) : null}
+                        </View>
+
                         <Text
-                          numberOfLines={2}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.76}
                           style={[
-                            styles.squareLabel,
-                            isSelected && { color: PlutoTheme.colors.textPrimary },
+                            styles.squircleLabel,
+                            { width: fourColTileSize },
+                            isSelected && styles.squircleLabelSelected,
                           ]}
                         >
                           {cat.name}
@@ -751,39 +776,75 @@ export function CategoryModal({
                   );
                 })}
 
-                {/* Trailing "+" Tile */}
-                <Pressable
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    setEditMode(false);
-                    setFocusedEditId(null);
-                    setActiveGroup('All');
-                    setSearchQuery('');
-                    setViewMode('presets');
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Add category from presets or create new"
-                  style={({ pressed }) => [
-                    styles.addSquareTile,
-                    {
-                      width: tileWidth,
-                      height: tileHeight,
-                      borderColor: withHexAlpha(accentColor, 0.5),
-                      backgroundColor: withHexAlpha(accentColor, 0.06),
-                    },
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Plus size={28} color={accentColor} strokeWidth={2} />
-                  <Text style={[styles.addSquareLabel, { color: accentColor }]}>
-                    Add more
-                  </Text>
-                </Pressable>
+                <View style={{ width: fourColTileSize, alignItems: 'center' }}>
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      setEditMode(false);
+                      setFocusedEditId(null);
+                      setActiveGroup('All');
+                      setSearchQuery('');
+                      setViewMode('presets');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Add new category"
+                    style={({ pressed }) => [
+                      styles.tileOuter,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.newDashedBox,
+                        { width: fourColTileSize, height: fourColTileSize },
+                      ]}
+                    >
+                      <Plus size={24} color="#8A8A8F" strokeWidth={1.6} />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.squircleLabel, { width: fourColTileSize }]}
+                    >
+                      New
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
             </ScrollView>
-          );
-        }
 
+            {editMode ? (
+              footerNode
+            ) : (
+              <CompactGlossyFooter
+                label="Confirm"
+                onPress={() => {
+                  if (activePendingCat) {
+                    onSelect(activePendingCat);
+                  } else {
+                    onClose();
+                  }
+                }}
+                accentColor="#22C55E"
+                textColor="#0A0A0B"
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
+    );
+  }
+
+  return (
+    <ExpandableSheet
+      visible={visible}
+      onClose={onClose}
+      onRequestClose={handleBack}
+      initialRatio={0.76}
+      header={headerNode}
+      subHeader={subHeaderNode}
+      footer={footerNode}
+    >
+      {({ onContentScroll, snapToFullScreen }) => {
         if (viewMode === 'presets') {
           return (
             <ScrollView
@@ -796,14 +857,10 @@ export function CategoryModal({
             >
               {renderSearchAndGroups(snapToFullScreen)}
 
-              <Text style={styles.presetsSubtitle}>
-                Tap any category to add or remove it from your {lowerType} grid.
-              </Text>
-
               {filteredPresetGroups.map((group) => (
                 <View key={group.groupName} style={styles.presetGroup}>
                   <Text style={styles.presetGroupLabel}>{group.groupName}</Text>
-                  <View style={styles.squareGrid}>
+                  <View style={styles.fourColGrid}>
                     {group.items.map((presetItem) => {
                       const added = categories.some(
                         (c) =>
@@ -815,54 +872,63 @@ export function CategoryModal({
                       return (
                         <View
                           key={presetItem.id}
-                          style={{ width: tileWidth, height: tileHeight }}
+                          style={{ width: fourColTileSize, alignItems: 'center' }}
                         >
                           <Pressable
                             onPress={() => handleTogglePreset(presetItem)}
                             accessibilityRole="button"
                             accessibilityLabel={`${added ? 'Remove' : 'Add'} ${presetItem.name}`}
                             style={({ pressed }) => [
-                              styles.squareTile,
-                              added && {
-                                borderColor: presetItem.color,
-                                backgroundColor: withHexAlpha(
-                                  presetItem.color,
-                                  0.15
-                                ),
-                              },
+                              styles.tileOuter,
                               pressed && styles.pressed,
                             ]}
                           >
-                            <CategoryBadge
-                              icon={presetItem.icon}
-                              emoji={presetItem.emoji}
-                              color={presetItem.color}
-                              size={48}
-                              emojiSize={26}
-                            />
+                            <View style={styles.squircleWrap}>
+                              <GlossDarkBox
+                                borderRadius={18}
+                                style={[
+                                  styles.squircleBox,
+                                  {
+                                    width: fourColTileSize,
+                                    height: fourColTileSize,
+                                  },
+                                  added && styles.squircleSelected,
+                                ]}
+                              >
+                                <View style={styles.calmIconWrap}>
+                                  <CategoryIcon
+                                    categoryId={presetItem.id}
+                                    name={presetItem.icon}
+                                    emoji={presetItem.emoji}
+                                    color={presetItem.color}
+                                    size={50}
+                                  />
+                                </View>
+                              </GlossDarkBox>
+
+                              {added ? (
+                                <View
+                                  style={styles.emeraldCheckBadge}
+                                  pointerEvents="none"
+                                >
+                                  <Check size={11} color="#0A0A0B" strokeWidth={3} />
+                                </View>
+                              ) : null}
+                            </View>
+
                             <Text
-                              numberOfLines={2}
-                              style={styles.squareLabel}
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.76}
+                              style={[
+                                styles.squircleLabel,
+                                { width: fourColTileSize },
+                                added && styles.squircleLabelSelected,
+                              ]}
                             >
                               {presetItem.name}
                             </Text>
                           </Pressable>
-
-                          {added ? (
-                            <View
-                              style={[
-                                styles.addedBadge,
-                                { backgroundColor: presetItem.color },
-                              ]}
-                              pointerEvents="none"
-                            >
-                              <Check
-                                size={11}
-                                color={PlutoTheme.colors.textOnGreen}
-                                strokeWidth={2.75}
-                              />
-                            </View>
-                          ) : null}
                         </View>
                       );
                     })}
@@ -1022,6 +1088,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: PlutoTheme.colors.textSecondary,
   },
+  headerPlusCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#2A2A2E',
+    backgroundColor: '#161618',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerSpacer: {
     width: 48,
   },
@@ -1090,6 +1166,144 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: PlutoTheme.colors.textSecondary,
   },
+  compactBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    justifyContent: 'flex-end',
+  },
+  compactCard: {
+    width: '100%',
+    backgroundColor: '#121214',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    borderColor: '#2A2A2E',
+    maxHeight: '75%',
+    overflow: 'hidden',
+  },
+  sheetTopEdge: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  dragHandleWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  dragHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 14,
+  },
+  sheetHeaderTitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 20,
+    color: '#F2F2F2',
+    letterSpacing: -0.3,
+  },
+  searchSquareBtn: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineSearchWrap: {
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
+  inlineSearchInput: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#2A2A2E',
+    backgroundColor: '#161618',
+    paddingHorizontal: 14,
+    color: '#F2F2F2',
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 14,
+  },
+  compactScroll: {
+    flexGrow: 0,
+  },
+  fourColScrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+  },
+  fourColGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  tileOuter: {
+    alignItems: 'center',
+    gap: 6,
+  },
+  squircleWrap: {
+    position: 'relative',
+  },
+  squircleBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  squircleSelected: {
+    borderWidth: 2,
+    borderColor: '#22C55E',
+  },
+  calmIconWrap: {
+    opacity: 0.9,
+  },
+  emeraldCheckBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#22C55E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  newDashedBox: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#3A3A40',
+    backgroundColor: '#161618',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  squircleLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 11,
+    lineHeight: 14,
+    color: '#8A8A8F',
+    textAlign: 'center',
+  },
+  squircleLabelSelected: {
+    color: '#F2F2F2',
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+  },
+  squareLabelCompact: {
+    width: 78,
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 11,
+    lineHeight: 14,
+    color: PlutoTheme.colors.textSecondary,
+    textAlign: 'center',
+  },
   gridScrollContent: {
     padding: GRID_HORIZONTAL_PADDING,
     paddingBottom: 28,
@@ -1102,11 +1316,8 @@ const styles = StyleSheet.create({
   squareTile: {
     flex: 1,
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.hairline,
-    backgroundColor: '#0E0E10',
     paddingHorizontal: 8,
-    paddingVertical: 10,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,

@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { type Href, router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { CreditCard } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -27,7 +28,7 @@ import {
   RuledSheet,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { getLimitLeftColor } from '@/data/mockCreditCards';
+import { getLimitLeftColor } from '@/utils/creditCards';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useCreditCards } from '@/hooks/useCreditCards';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
@@ -86,12 +87,12 @@ export function CreditCardsScreen() {
           );
           return;
         }
-        openPaySheet();
+        router.push('/add?type=credit-card&mode=pay-bill' as Href);
         return;
       }
-      openCreateModal();
+      router.push('/add?type=credit-card&mode=add-card' as Href);
     },
-    [cards.length, openCreateModal, openPaySheet]
+    [cards.length]
   );
 
   useEffect(() => {

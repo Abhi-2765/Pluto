@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import {
   Activity,
   Armchair,
@@ -133,6 +134,10 @@ import {
   MutualFundsIcon,
   type SvgIconProps,
 } from '@/components/ui/CustomCategoryIcons';
+import {
+  CATEGORY_PNG_ICONS,
+  ICON_NAME_PNG_FALLBACK,
+} from '@/theme/categoryPngIcons';
 import { FLATICON_GLYPHS } from '@/theme/flaticonGlyphs';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
@@ -452,6 +457,7 @@ export const EMOJI_TO_ICON_NAME: Record<string, CategoryIconName> = {
 };
 
 interface CategoryIconProps {
+  categoryId?: string;
   name?: CategoryIconName;
   emoji?: string;
   size?: number;
@@ -459,8 +465,9 @@ interface CategoryIconProps {
   strokeWidth?: number;
 }
 
-/** Renders a flat Flaticon UIcon glyph (falling back to Lucide/SVG if unmapped). */
+/** Renders a Flaticon PNG if bundled for categoryId, otherwise a flat Flaticon UIcon glyph / Lucide icon. */
 export function CategoryIcon({
+  categoryId,
   name,
   emoji,
   size = 18,
@@ -468,6 +475,20 @@ export function CategoryIcon({
   strokeWidth = 1.85,
 }: CategoryIconProps) {
   const resolvedName = name ?? (emoji ? EMOJI_TO_ICON_NAME[emoji] : undefined);
+  const pngSource =
+    (categoryId ? CATEGORY_PNG_ICONS[categoryId] : undefined) ??
+    (resolvedName ? ICON_NAME_PNG_FALLBACK[resolvedName] : undefined);
+  if (pngSource) {
+    return (
+      <Image
+        source={pngSource}
+        style={{ width: size, height: size }}
+        contentFit="contain"
+        cachePolicy="memory-disk"
+        transition={0}
+      />
+    );
+  }
   const glyph = resolvedName ? FLATICON_GLYPHS[resolvedName] : undefined;
   if (glyph) {
     return (
@@ -488,6 +509,7 @@ export function CategoryIcon({
 }
 
 interface CategoryBadgeProps {
+  categoryId?: string;
   icon?: CategoryIconName;
   emoji?: string;
   color?: string;
@@ -498,6 +520,7 @@ interface CategoryBadgeProps {
 
 /** Rounded flat-icon badge with a soft color-tinted fill and hairline border. */
 export function CategoryBadge({
+  categoryId,
   icon,
   emoji,
   color = PlutoTheme.colors.textSecondary,
@@ -507,6 +530,7 @@ export function CategoryBadge({
 }: CategoryBadgeProps) {
   const radius = Math.round(size * 0.32);
   const resolvedName = icon ?? (emoji ? EMOJI_TO_ICON_NAME[emoji] : undefined);
+  const hasPng = Boolean(categoryId && CATEGORY_PNG_ICONS[categoryId]);
   return (
     <View
       style={[
@@ -515,16 +539,17 @@ export function CategoryBadge({
           width: size,
           height: size,
           borderRadius: radius,
-          backgroundColor: withHexAlpha(color, 0.14),
-          borderColor: withHexAlpha(color, 0.28),
+          backgroundColor: hasPng ? 'transparent' : withHexAlpha(color, 0.14),
+          borderColor: hasPng ? 'transparent' : withHexAlpha(color, 0.28),
         },
         style,
       ]}
     >
       <CategoryIcon
+        categoryId={categoryId}
         name={resolvedName}
         emoji={emoji}
-        size={emojiSize}
+        size={hasPng ? size : emojiSize}
         color={color}
         strokeWidth={1.85}
       />

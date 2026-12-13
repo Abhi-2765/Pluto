@@ -32,7 +32,7 @@ import {
   RuledSheet,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { makeInitials } from '@/data/mockLending';
+import { makeInitials } from '@/utils/lending';
 import { useLending } from '@/hooks/useLending';
 import { PlutoTheme } from '@/theme/tokens';
 import type { SplitEntry } from '@/types/finance';

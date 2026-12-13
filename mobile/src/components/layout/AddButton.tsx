@@ -3,15 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { usePathname } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import {
-  CalendarPlus,
-  CreditCard,
-  Landmark,
-  Plus,
-  Target,
-  TrendingUp,
-  UserPlus,
-} from 'lucide-react-native';
+import { Plus } from 'lucide-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -21,7 +13,16 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient,
+  Path,
+  Rect,
+  Stop,
+  Text as SvgText,
+  TextPath,
+} from 'react-native-svg';
 
 import {
   getArcMetrics,
@@ -32,10 +33,9 @@ import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
 export const BAR_HEIGHT = 56;
-export const ADD_BUTTON_DIAMETER = 60;
+export const ADD_BUTTON_DIAMETER = 68;
 export const ADD_BUTTON_RING = 4;
 
-// 5-node Home Arc (symmetric around Expense dead-center at -90°)
 const HOME_RADIAL_OPTIONS: RadialOption[] = [
   {
     id: '/bank-accounts',
@@ -69,7 +69,6 @@ const HOME_RADIAL_OPTIONS: RadialOption[] = [
   },
 ];
 
-// 3-node Transaction Arc (left to right: Transfer, Expense, Income)
 const TX_RADIAL_OPTIONS: RadialOption[] = [
   {
     id: 'Transfer',
@@ -175,35 +174,34 @@ const CREDIT_CARD_RADIAL_OPTIONS: RadialOption[] = [
 interface ActionConfig {
   id: string;
   label: string;
+  ringWord: string;
+  ringCount: 2 | 3 | 4;
   colors: [string, string, string];
   glowColor: string;
   iconColor: string;
   radialOptions?: RadialOption[];
-  Icon: React.ComponentType<{
-    size?: number;
-    color?: string;
-    strokeWidth?: number;
-  }>;
 }
 
 const DEFAULT_ACTION: ActionConfig = {
   id: 'expense',
   label: 'Add transaction',
+  ringWord: 'TRANSACTION',
+  ringCount: 2,
   colors: ['#34FF9D', '#00E57A', '#00B862'],
   glowColor: PlutoTheme.colors.green,
   iconColor: PlutoTheme.colors.textOnGreen,
   radialOptions: TX_RADIAL_OPTIONS,
-  Icon: Plus,
 };
 
 const HOME_ACTION: ActionConfig = {
   id: 'home',
   label: 'Quick actions',
+  ringWord: 'PLUTO',
+  ringCount: 4,
   colors: ['#34FF9D', '#00E57A', '#00B862'],
   glowColor: PlutoTheme.colors.gold,
   iconColor: PlutoTheme.colors.textOnGreen,
   radialOptions: HOME_RADIAL_OPTIONS,
-  Icon: Plus,
 };
 
 const ROUTE_ACTIONS: Record<string, ActionConfig> = {
@@ -212,55 +210,61 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
   '/invest': {
     id: 'invest',
     label: 'Investment actions',
+    ringWord: 'INVEST',
+    ringCount: 3,
     colors: ['#F7DF9C', '#E8C468', '#C49A38'],
     glowColor: PlutoTheme.colors.gold,
     iconColor: PlutoTheme.colors.textOnGreen,
     radialOptions: INVEST_RADIAL_OPTIONS,
-    Icon: TrendingUp,
   },
   '/plan': {
     id: 'plan',
     label: 'Add budget or goal',
-    colors: ['#5E90FF', '#2F6BFF', '#1A4ED8'],
-    glowColor: PlutoTheme.colors.blue,
-    iconColor: PlutoTheme.colors.textPrimary,
+    ringWord: 'PLAN',
+    ringCount: 4,
+    colors: ['#93C5FD', '#60A5FA', '#3B82F6'],
+    glowColor: '#60A5FA',
+    iconColor: PlutoTheme.colors.textOnGreen,
     radialOptions: PLAN_RADIAL_OPTIONS,
-    Icon: Target,
   },
   '/bank-accounts': {
     id: 'bank-account',
     label: 'Add bank account',
-    colors: ['#5EEAD4', '#14B8A6', '#0D9488'],
-    glowColor: '#14B8A6',
+    ringWord: 'ACCOUNT',
+    ringCount: 2,
+    colors: ['#67E8F9', '#22D3EE', '#06B6D4'],
+    glowColor: '#22D3EE',
     iconColor: PlutoTheme.colors.textOnGreen,
-    Icon: Landmark,
   },
   '/credit-cards': {
     id: 'credit-card',
     label: 'Credit card actions',
-    colors: ['#FCD34D', '#F5A623', '#D97706'],
-    glowColor: PlutoTheme.colors.amber,
+    ringWord: 'CARD',
+    ringCount: 4,
+    colors: ['#FDBA74', '#FB923C', '#EA580C'],
+    glowColor: '#FB923C',
     iconColor: PlutoTheme.colors.textOnGreen,
     radialOptions: CREDIT_CARD_RADIAL_OPTIONS,
-    Icon: CreditCard,
   },
   '/loans': {
     id: 'loan',
     label: 'Loan actions',
-    colors: ['#FF8080', '#FF4D4D', '#D93636'],
-    glowColor: PlutoTheme.colors.red,
-    iconColor: PlutoTheme.colors.textPrimary,
+    ringWord: 'LOAN',
+    ringCount: 4,
+    colors: ['#FCA5A5', '#F87171', '#EF4444'],
+    glowColor: '#F87171',
+    iconColor: PlutoTheme.colors.textOnGreen,
     radialOptions: LOANS_RADIAL_OPTIONS,
-    Icon: CalendarPlus,
   },
   '/lending': {
     id: 'lending',
     label: 'Add lending or split',
-    colors: ['#A5B4FC', '#6366F1', '#4338CA'],
-    glowColor: '#6366F1',
-    iconColor: PlutoTheme.colors.textPrimary,
+    ringWord: 'SPLIT',
+    ringCount: 4,
+    colors: ['#E9D5FF', '#C084FC', '#A855F7'],
+    glowColor: '#C084FC',
+    iconColor: PlutoTheme.colors.textOnGreen,
     radialOptions: LENDING_RADIAL_OPTIONS,
-    Icon: UserPlus,
   },
 };
 
@@ -295,12 +299,25 @@ export function AddButton({ floating = false }: AddButtonProps) {
 
   const isHome = pathname === '/' || pathname === '/index';
   const config = ROUTE_ACTIONS[pathname] ?? DEFAULT_ACTION;
-  const { Icon, colors, glowColor, iconColor, id, label, radialOptions } =
-    config;
+  const {
+    colors,
+    glowColor,
+    iconColor,
+    id,
+    label,
+    radialOptions,
+    ringCount,
+    ringWord,
+  } = config;
   const gradId = `addGrad-${id}`;
+  const ringPathId = `addRing-${id}`;
+  const ringRadius = 23.5;
+  const ringFontSize = 7.2;
+  const dotRadius = ringRadius + ringFontSize * 0.36;
+  const ringCenter = ADD_BUTTON_DIAMETER / 2;
+  const ringRotationDeg = 180 / ringCount;
   const optionCount = radialOptions?.length ?? 0;
 
-  // Pre-warm radial options on route mount (0 mount delay on touch-down)
   useEffect(() => {
     if (radialOptions) {
       prepareRadial(id, radialOptions);
@@ -445,8 +462,61 @@ export function AddButton({ floating = false }: AddButtonProps) {
                   fill={`url(#${gradId})`}
                 />
               </Svg>
+              <View
+                style={[
+                  StyleSheet.absoluteFill,
+                  { transform: [{ rotate: `${ringRotationDeg}deg` }] },
+                ]}
+                pointerEvents="none"
+              >
+                <Svg
+                  width={ADD_BUTTON_DIAMETER}
+                  height={ADD_BUTTON_DIAMETER}
+                >
+                  <Defs>
+                    <Path
+                      id={ringPathId}
+                      d={`M ${ringCenter}, ${ringCenter - ringRadius} A ${ringRadius},${ringRadius} 0 1,1 ${ringCenter - 0.01},${ringCenter - ringRadius}`}
+                    />
+                  </Defs>
+                  {Array.from({ length: ringCount }).map((_, idx) => {
+                    const wordOffsetPct = ((idx + 0.5) / ringCount) * 100;
+                    const dotAngleRad =
+                      (idx / ringCount) * 2 * Math.PI - Math.PI / 2;
+                    const dotX = ringCenter + dotRadius * Math.cos(dotAngleRad);
+                    const dotY = ringCenter + dotRadius * Math.sin(dotAngleRad);
+                    return (
+                      <React.Fragment key={idx}>
+                        <SvgText
+                          fill={iconColor}
+                          fillOpacity={0.94}
+                          fontFamily={PlutoTheme.typography.fontFamily.bold}
+                          fontWeight="bold"
+                          fontSize={ringFontSize}
+                          letterSpacing={0.9}
+                          textAnchor="middle"
+                        >
+                          <TextPath
+                            href={`#${ringPathId}`}
+                            startOffset={`${wordOffsetPct}%`}
+                          >
+                            {ringWord}
+                          </TextPath>
+                        </SvgText>
+                        <Circle
+                          cx={dotX}
+                          cy={dotY}
+                          r={1.65}
+                          fill={iconColor}
+                          fillOpacity={0.92}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
+                </Svg>
+              </View>
               <Animated.View style={iconRotateStyle}>
-                <Icon size={23} color={iconColor} strokeWidth={2.2} />
+                <Plus size={22} color={iconColor} strokeWidth={2.8} />
               </Animated.View>
             </>
           )}

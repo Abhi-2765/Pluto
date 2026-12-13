@@ -26,7 +26,7 @@ import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { Divider } from '@/components/ui/Divider';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { SYSTEM_TX_META } from '@/data/mockCategories';
+import { SYSTEM_TX_META } from '@/utils/categories';
 import { useAccounts } from '@/hooks/useAccounts';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { ActivityTransaction, TransactionTone } from '@/types/finance';

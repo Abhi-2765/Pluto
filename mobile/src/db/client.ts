@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 
-import { DEFAULT_CATEGORIES } from '@/data/mockCategories';
+import { DEFAULT_CATEGORIES } from '@/utils/categories';
 import { generatePublicId } from '@/db/publicId';
 import { SCHEMA_SQL, SCHEMA_VERSION } from '@/db/schema';
 

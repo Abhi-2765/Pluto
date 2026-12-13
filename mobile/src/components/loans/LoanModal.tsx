@@ -14,7 +14,7 @@ import {
   SheetDeleteButton,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { INTEREST_PERIODS, LOAN_FREQUENCIES } from '@/data/mockLoans';
+import { INTEREST_PERIODS, LOAN_FREQUENCIES } from '@/utils/loans';
 import type { LoanFrequency, LoanItem } from '@/types/finance';
 import { clampDay } from '@/utils/ledger';
 

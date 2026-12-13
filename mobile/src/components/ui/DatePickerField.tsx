@@ -32,6 +32,7 @@ interface DatePickerFieldProps {
   allowIndefinite?: boolean;
   allowClear?: boolean;
   layout?: 'stacked' | 'inline';
+  renderTrigger?: (openPicker: () => void) => React.ReactNode;
 }
 
 export function DatePickerField({
@@ -42,6 +43,7 @@ export function DatePickerField({
   allowIndefinite = false,
   allowClear = false,
   layout = 'stacked',
+  renderTrigger,
 }: DatePickerFieldProps) {
   const today = getTodayDate();
   const initial = value ?? today;
@@ -75,44 +77,50 @@ export function DatePickerField({
   const isInline = layout === 'inline';
 
   return (
-    <View style={isInline ? styles.inlineField : styles.field}>
-      <Text style={isInline ? styles.inlineLabel : styles.fieldLabel}>
-        {label}
-      </Text>
-      <Pressable
-        onPress={openPicker}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        style={({ pressed }) => [
-          isInline ? styles.inlineTrigger : styles.trigger,
-          pressed && styles.pressed,
-        ]}
-      >
-        <Text
-          style={
-            value || allowIndefinite ? styles.valueText : styles.placeholderText
-          }
-        >
-          {value
-            ? formatCalendarDate(value)
-            : allowIndefinite
-              ? 'Indefinite'
-              : placeholder}
-        </Text>
-        {allowIndefinite && !value ? (
-          <InfinityIcon
-            size={isInline ? 16 : 18}
-            color={PlutoTheme.colors.green}
-            strokeWidth={1.75}
-          />
-        ) : (
-          <Calendar
-            size={isInline ? 16 : 18}
-            color={PlutoTheme.colors.textSecondary}
-            strokeWidth={1.75}
-          />
-        )}
-      </Pressable>
+    <View style={renderTrigger ? undefined : isInline ? styles.inlineField : styles.field}>
+      {renderTrigger ? (
+        renderTrigger(openPicker)
+      ) : (
+        <>
+          <Text style={isInline ? styles.inlineLabel : styles.fieldLabel}>
+            {label}
+          </Text>
+          <Pressable
+            onPress={openPicker}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            style={({ pressed }) => [
+              isInline ? styles.inlineTrigger : styles.trigger,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text
+              style={
+                value || allowIndefinite ? styles.valueText : styles.placeholderText
+              }
+            >
+              {value
+                ? formatCalendarDate(value)
+                : allowIndefinite
+                  ? 'Indefinite'
+                  : placeholder}
+            </Text>
+            {allowIndefinite && !value ? (
+              <InfinityIcon
+                size={isInline ? 16 : 18}
+                color={PlutoTheme.colors.green}
+                strokeWidth={1.75}
+              />
+            ) : (
+              <Calendar
+                size={isInline ? 16 : 18}
+                color={PlutoTheme.colors.textSecondary}
+                strokeWidth={1.75}
+              />
+            )}
+          </Pressable>
+        </>
+      )}
 
       <Modal
         visible={open}

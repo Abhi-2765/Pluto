@@ -174,10 +174,10 @@ export function QuickAddProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function useQuickAdd(): QuickAddContextValue {
+export function useQuickAdd() {
   const ctx = useContext(QuickAddContext);
   if (!ctx) {
-    throw new Error('useQuickAdd must be used within QuickAddProvider');
+    throw new Error('useQuickAdd must be used inside QuickAddProvider');
   }
   return ctx;
 }

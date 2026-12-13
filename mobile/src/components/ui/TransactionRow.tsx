@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { AmountText } from '@/components/ui/AmountText';
 import { CategoryBadge } from '@/components/ui/CategoryIcon';
-import { SYSTEM_TX_META } from '@/data/mockCategories';
+import { SYSTEM_TX_META } from '@/utils/categories';
 import { PlutoTheme } from '@/theme/tokens';
 import type {
   ActivityTransaction,

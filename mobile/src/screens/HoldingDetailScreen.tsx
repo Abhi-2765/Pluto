@@ -21,7 +21,7 @@ import { AmountText } from '@/components/ui/AmountText';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Divider } from '@/components/ui/Divider';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { CATEGORY_META_MAP } from '@/data/mockInvest';
+import { CATEGORY_META_MAP } from '@/utils/investments';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useInvestments } from '@/hooks/useInvestments';
 import { PlutoTheme } from '@/theme/tokens';

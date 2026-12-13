@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronRight, Landmark } from 'lucide-react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -194,8 +194,10 @@ export function BankAccountsScreen() {
   }, []);
 
   useEffect(() => {
-    return registerHandler('bank-account', openCreateModal);
-  }, [registerHandler, openCreateModal]);
+    return registerHandler('bank-account', () => {
+      router.push('/add?type=account' as Href);
+    });
+  }, [registerHandler]);
 
   const handlePressAccount = useCallback((accountId: string) => {
     void Haptics.selectionAsync();

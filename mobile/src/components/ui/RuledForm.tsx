@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { Trash2, X } from 'lucide-react-native';
 
@@ -61,10 +62,11 @@ export function RuledSheet({
   onClose,
   onRequestClose,
   expandable = false,
-  initialRatio = 0.78,
+  initialRatio = 1,
   children,
   overlayModal,
 }: RuledSheetProps) {
+  const insets = useSafeAreaInsets();
   const headerNode = (
     <>
       <View style={styles.header}>
@@ -112,28 +114,30 @@ export function RuledSheet({
   return (
     <Modal
       visible={visible}
-      transparent
+      transparent={false}
       animationType="slide"
       statusBarTranslucent
       onRequestClose={onRequestClose ?? onClose}
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.overlay}
+        style={[
+          styles.fullScreen,
+          {
+            paddingTop: insets.top,
+            paddingBottom: Math.max(insets.bottom, 12),
+          },
+        ]}
       >
-        <Pressable style={styles.scrim} onPress={onClose} />
+        {headerNode}
 
-        <View style={styles.sheet}>
-          {headerNode}
-
-          <ScrollView
-            contentContainerStyle={styles.body}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {children}
-          </ScrollView>
-        </View>
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {children}
+        </ScrollView>
       </KeyboardAvoidingView>
 
       {overlayModal}
@@ -396,21 +400,9 @@ export function SheetDeleteButton({
 }
 
 const styles = StyleSheet.create({
-  overlay: {
+  fullScreen: {
     flex: 1,
-    justifyContent: 'flex-end',
-  },
-  scrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-  },
-  sheet: {
-    backgroundColor: '#161618',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    borderTopWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.10)',
-    maxHeight: '90%',
+    backgroundColor: PlutoTheme.colors.canvas,
   },
   header: {
     height: 54,
@@ -427,8 +419,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   closeBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     marginRight: -10,
     alignItems: 'center',
     justifyContent: 'center',

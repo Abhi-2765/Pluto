@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { type Href, router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronRight } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -24,8 +24,8 @@ import { CategoryBadge } from '@/components/ui/CategoryIcon';
 import { Divider } from '@/components/ui/Divider';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { INVESTMENT_CATEGORY_EMOJI } from '@/data/mockCategories';
-import { INVESTMENT_CATEGORIES } from '@/data/mockInvest';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/utils/categories';
+import { INVESTMENT_CATEGORIES } from '@/utils/investments';
 import { useInvestments } from '@/hooks/useInvestments';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
@@ -46,19 +46,16 @@ export function InvestScreen() {
 
   const openQuickAction = useCallback(
     (optionId?: string) => {
-      if (optionId === 'Sell') {
-        if (investments.length === 0) {
-          Alert.alert(
-            'No holdings yet',
-            'Add an investment holding first before logging a sell.'
-          );
-          return;
-        }
-        setSellModalOpen(true);
+      if (optionId === 'Sell' && investments.length === 0) {
+        Alert.alert(
+          'No holdings yet',
+          'Add an investment holding first before logging a sell.'
+        );
         return;
       }
-      setInvestModalIsSip(optionId === 'SIP');
-      setInvestModalOpen(true);
+      const mode =
+        optionId === 'SIP' || optionId === 'Sell' ? optionId : 'Buy';
+      router.push(`/add?type=investment&mode=${mode}` as Href);
     },
     [investments.length]
   );

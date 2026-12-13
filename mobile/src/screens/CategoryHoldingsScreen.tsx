@@ -14,7 +14,7 @@ import { TopBar } from '@/components/layout/TopBar';
 import { AmountText } from '@/components/ui/AmountText';
 import { Divider } from '@/components/ui/Divider';
 import { GlassCard } from '@/components/ui/GlassCard';
-import { CATEGORY_META_MAP } from '@/data/mockInvest';
+import { CATEGORY_META_MAP } from '@/utils/investments';
 import { useInvestments } from '@/hooks/useInvestments';
 import { PlutoTheme } from '@/theme/tokens';
 import type { InvestmentCategory } from '@/types/finance';

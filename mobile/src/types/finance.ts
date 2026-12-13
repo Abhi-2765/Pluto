@@ -8,7 +8,7 @@ export interface BankAccount {
   isPrimary?: boolean;
 }
 
-export type CardNetwork = 'Visa' | 'Mastercard' | 'RuPay' | 'Amex';
+export type CardNetwork = 'Visa' | 'Mastercard' | 'RuPay' | 'Amex' | 'Other';
 
 export interface CreditCardItem {
   id: string;

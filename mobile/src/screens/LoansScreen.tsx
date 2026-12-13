@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { type Href, router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Calendar } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -16,7 +17,7 @@ import {
   computeDebtFreeLabel,
   computeMonthlyEquivalentEmi,
   getFrequencyUnit,
-} from '@/data/mockLoans';
+} from '@/utils/loans';
 import { useLoans } from '@/hooks/useLoans';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
@@ -44,13 +45,10 @@ export function LoansScreen() {
 
   useEffect(() => {
     return registerHandler('loan', (optionId) => {
-      if (optionId === 'pay-installment') {
-        setPayModalOpen(true);
-      } else {
-        openCreateLoan();
-      }
+      const mode = optionId === 'pay-installment' ? 'pay-emi' : 'new-loan';
+      router.push(`/add?type=loan&mode=${mode}` as Href);
     });
-  }, [registerHandler, openCreateLoan]);
+  }, [registerHandler]);
 
   const { totalRemaining, monthlyEmi, debtFreeLabel } = useMemo(() => {
     const remaining = loans.reduce((sum, l) => sum + l.outstanding, 0);

@@ -6,7 +6,7 @@ import React, {
   useState,
 } from 'react';
 
-import { SYSTEM_TX_META } from '@/data/mockCategories';
+import { SYSTEM_TX_META } from '@/utils/categories';
 import {
   adjustCardOutstandingDb,
   archiveCreditCardDb,
