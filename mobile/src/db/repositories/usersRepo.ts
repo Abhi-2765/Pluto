@@ -5,26 +5,9 @@ import {
   seedDefaultCategoriesForUser,
   withUniquePublicId,
 } from '@/db/client';
+import type { CreateUserInput, DbUser } from '@/types/users';
 
-export interface DbUser {
-  id: number;
-  public_id: string;
-  name: string;
-  email: string;
-  username: string;
-  phone: string | null;
-  biometric_enabled: number;
-  pin_hash: string | null;
-  created_at: number;
-  updated_at: number;
-}
-
-export interface CreateUserInput {
-  name: string;
-  email: string;
-  username: string;
-  phone?: string | null;
-}
+export type { CreateUserInput, DbUser };
 
 export async function getAppMeta(key: string): Promise<string | null> {
   const db = await getDb();

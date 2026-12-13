@@ -18,8 +18,11 @@ import type {
   LedgerFriend,
   LedgerGroup,
   SplitDirection,
-} from '@/types/finance';
+  SplitSubmitPayload,
+} from '@/types/lending';
 import { getTodayDate, getTodayLabel } from '@/utils/ledger';
+
+export type { SplitSubmitPayload };
 
 export type SplitActionMode =
   | 'Lent (They owe)'
@@ -33,17 +36,6 @@ const SPLIT_MODES: readonly SplitActionMode[] = [
 ];
 const TARGET_KINDS = ['Friend', 'Group'] as const;
 const NO_ACCOUNT_OPTION = 'None (log only)';
-
-export interface SplitSubmitPayload {
-  targetKind: 'Friend' | 'Group';
-  targetId: string;
-  title: string;
-  amount: number;
-  direction: SplitDirection;
-  dateLabel: string;
-  accountId?: string;
-  note?: string;
-}
 
 interface SplitModalProps {
   visible: boolean;

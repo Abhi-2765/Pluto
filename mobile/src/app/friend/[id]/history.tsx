@@ -1,3 +1,3 @@
-import { FriendHistoryScreen } from '@/screens/FriendHistoryScreen';
+import { FriendHistoryScreen } from '@/screens/lending/FriendHistoryScreen';
 
 export default FriendHistoryScreen;

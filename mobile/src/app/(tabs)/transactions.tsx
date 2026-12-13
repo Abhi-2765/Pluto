@@ -1,3 +1,3 @@
-import { TransactionsScreen } from '@/screens/TransactionsScreen';
+import { TransactionsScreen } from '@/screens/transactions/TransactionsScreen';
 
 export default TransactionsScreen;

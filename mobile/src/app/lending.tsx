@@ -1,3 +1,3 @@
-import { LendingScreen } from '@/screens/LendingScreen';
+import { LendingScreen } from '@/screens/lending/LendingScreen';
 
 export default LendingScreen;

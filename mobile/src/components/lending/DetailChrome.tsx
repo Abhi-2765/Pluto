@@ -20,8 +20,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { GlossDarkBox } from '@/components/add/GlossyAddPrimitives';
-import { AmountText } from '@/components/ui/AmountText';
+import { GlossDarkBox } from '@/components/ui/GlossyPrimitives';
+import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
 import { PlutoTheme } from '@/theme/tokens';
 

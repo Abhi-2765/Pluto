@@ -13,22 +13,21 @@ import {
   ErrorBanner,
   parseAmountNumber,
   sanitizeAmountText,
-} from '@/components/add/AddFormPrimitives';
+} from '@/components/ui/FormPrimitives';
 import {
   CompactGlossyFooter,
   type DropdownItem,
   GlossDarkBox,
   GlossyDropdown,
   VerticalDateRoller,
-} from '@/components/add/GlossyAddPrimitives';
-import { CategoryIcon } from '@/components/ui/CategoryIcon';
-import { formatCalendarDate } from '@/components/ui/DatePickerField';
+} from '@/components/ui/GlossyPrimitives';
+import { CategoryIcon } from '@/components/finance/CategoryIcon';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useInvestments } from '@/hooks/useInvestments';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
+import { INVESTMENT_CATEGORY_EMOJI } from '@/theme/visuals';
 import type { HoldingTxType, InvestmentCategory } from '@/types/finance';
-import { INVESTMENT_CATEGORY_EMOJI } from '@/utils/categories';
-import { getTodayDate } from '@/utils/ledger';
+import { formatCalendarDate, getTodayDate } from '@/utils/date';
 
 const MODE_OPTIONS: readonly DropdownItem<HoldingTxType>[] = [
   { value: 'Buy', label: 'Buy' },

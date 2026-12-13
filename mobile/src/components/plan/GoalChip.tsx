@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Landmark } from 'lucide-react-native';
 
-import { AmountText } from '@/components/ui/AmountText';
+import { AmountText } from '@/components/finance/AmountText';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { PlutoTheme } from '@/theme/tokens';
 import type { GoalItem } from '@/types/finance';

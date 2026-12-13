@@ -12,13 +12,11 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
-import { AmountText } from '@/components/ui/AmountText';
+import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import {
-  formatOrdinalDay,
-  getLimitLeftColor,
-} from '@/utils/creditCards';
+import { getLimitLeftColor } from '@/theme/visuals';
+import { formatOrdinalDay } from '@/utils/creditCards';
 import { PlutoTheme } from '@/theme/tokens';
 import type { CardNetwork, CreditCardItem } from '@/types/finance';
 

@@ -21,17 +21,21 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { MenuDrawer } from '@/components/layout/MenuDrawer';
+import { QuickAddOverlay } from '@/components/layout/QuickAddOverlay';
 import { PinLockOverlay } from '@/components/security/PinLockOverlay';
-import { AccountsProvider } from '@/hooks/useAccounts';
-import { CreditCardsProvider } from '@/hooks/useCreditCards';
-import { HideBalancesProvider } from '@/hooks/useHideBalances';
-import { InvestmentsProvider } from '@/hooks/useInvestments';
-import { LendingProvider } from '@/hooks/useLending';
-import { LoansProvider } from '@/hooks/useLoans';
-import { MenuDrawerProvider } from '@/hooks/useMenuDrawer';
-import { PlanProvider } from '@/hooks/usePlan';
-import { QuickAddProvider } from '@/hooks/useQuickAdd';
-import { UserProvider, useUser } from '@/hooks/useUser';
+import {
+  AccountsProvider,
+  CreditCardsProvider,
+  HideBalancesProvider,
+  InvestmentsProvider,
+  LendingProvider,
+  LoansProvider,
+  MenuDrawerProvider,
+  PlanProvider,
+  QuickAddProvider,
+  UserProvider,
+  useUser,
+} from '@/hooks';
 import { PlutoTheme } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync();
@@ -138,6 +142,7 @@ export default function RootLayout() {
                                   }}
                                 />
                                 <MenuDrawer />
+                                <QuickAddOverlay />
                                 <PinLockOverlay />
                               </AuthGate>
                             </ThemeProvider>

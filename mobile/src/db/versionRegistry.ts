@@ -7,7 +7,7 @@ export interface VersionRecord {
   rollbackNotes: string;
 }
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.2.1';
 
 export const VERSION_HISTORY: readonly VersionRecord[] = [
   {
@@ -52,7 +52,7 @@ export const VERSION_HISTORY: readonly VersionRecord[] = [
   },
   {
     schemaVersion: 6,
-    appVersion: '1.0.0',
+    appVersion: '1.2.0',
     releasedAt: '2026-12-13',
     summary: 'Added friends.contact_id and friends.phone for contact-based friend tracking.',
     breaking: false,

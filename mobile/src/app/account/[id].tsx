@@ -1,3 +1,3 @@
-import { AccountDetailScreen } from '@/screens/AccountDetailScreen';
+import { AccountDetailScreen } from '@/screens/accounts/AccountDetailScreen';
 
 export default AccountDetailScreen;

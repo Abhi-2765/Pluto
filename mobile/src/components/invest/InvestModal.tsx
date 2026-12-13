@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as Haptics from 'expo-haptics';
 
-import { CategoryBadge } from '@/components/ui/CategoryIcon';
+import { CategoryBadge } from '@/components/finance/CategoryIcon';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import {
   HeroAmountInput,
@@ -14,8 +14,10 @@ import {
   SheetDeleteButton,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { INVESTMENT_CATEGORY_EMOJI } from '@/utils/categories';
-import { INVESTMENT_CATEGORIES } from '@/utils/investments';
+import {
+  INVESTMENT_CATEGORIES,
+  INVESTMENT_CATEGORY_EMOJI,
+} from '@/theme/visuals';
 import { useAccounts } from '@/hooks/useAccounts';
 import type { HoldingCreateInput } from '@/hooks/useInvestments';
 import { PlutoTheme } from '@/theme/tokens';

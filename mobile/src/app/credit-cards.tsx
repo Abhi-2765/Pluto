@@ -1,3 +1,3 @@
-import { CreditCardsScreen } from '@/screens/CreditCardsScreen';
+import { CreditCardsScreen } from '@/screens/cards/CreditCardsScreen';
 
 export default CreditCardsScreen;

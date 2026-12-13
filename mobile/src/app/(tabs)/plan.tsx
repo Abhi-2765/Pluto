@@ -1,3 +1,3 @@
-import { PlanScreen } from '@/screens/PlanScreen';
+import { PlanScreen } from '@/screens/plan/PlanScreen';
 
 export default PlanScreen;

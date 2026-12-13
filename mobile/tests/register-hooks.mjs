@@ -12,6 +12,7 @@ const MOCK_MAP = new Map([
   ['lucide-react-native', pathToFileURL(pathResolve(TESTS_DIR, 'helpers/lucide-stub.mjs')).href],
   ['@/db', pathToFileURL(pathResolve(TESTS_DIR, 'helpers/mock-db.mjs')).href],
   ['@/hooks/useUser', pathToFileURL(pathResolve(TESTS_DIR, 'helpers/mock-user.mjs')).href],
+  ['@/hooks/context/useUser', pathToFileURL(pathResolve(TESTS_DIR, 'helpers/mock-user.mjs')).href],
 ]);
 
 function resolveFileCandidate(basePath) {

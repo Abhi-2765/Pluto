@@ -16,12 +16,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Image, type ImageSource } from 'expo-image';
+import { Image } from 'expo-image';
 import Svg, { Line, Path } from 'react-native-svg';
 
-import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import { CategoryIcon } from '@/components/finance/CategoryIcon';
 import { PlutoTheme } from '@/theme/tokens';
-import type { CategoryIconName } from '@/types/finance';
+import type { RadialOption } from '@/types/ui';
+
+export type { RadialOption };
 
 export function getArcMetrics(count: number) {
   'worklet';
@@ -35,20 +37,6 @@ export function getArcMetrics(count: number) {
 }
 
 const AnimatedLine = Animated.createAnimatedComponent(Line);
-
-export interface RadialOption {
-  id: string;
-  label: string;
-  color: string;
-  emoji?: string;
-  image?: ImageSource;
-  iconName?: CategoryIconName;
-  Icon?: React.ComponentType<{
-    size?: number;
-    color?: string;
-    strokeWidth?: number;
-  }>;
-}
 
 export interface NodePosition {
   x: number;

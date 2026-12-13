@@ -27,7 +27,8 @@ import {
   computeMonthlyEquivalentEmi,
   getFrequencyUnit,
 } from '@/utils/loans';
-import { formatOrdinalDay, getLimitLeftColor } from '@/utils/creditCards';
+import { getLimitLeftColor } from '@/theme/visuals';
+import { formatOrdinalDay } from '@/utils/creditCards';
 import type {
   ActivityTransaction,
   DayActivity,

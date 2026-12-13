@@ -4,7 +4,7 @@ import type {
   TransactionKind,
   TransactionTone,
 } from '@/types/finance';
-import { toDateKey } from '@/utils/ledger';
+import { toDateKey } from '@/utils/date';
 
 export interface TxMetadata {
   meta?: string;

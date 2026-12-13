@@ -8,7 +8,7 @@ import {
   CategoryIcon,
   getCategoryAccentColor,
   withHexAlpha,
-} from '@/components/ui/CategoryIcon';
+} from '@/components/finance/CategoryIcon';
 import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { Divider } from '@/components/ui/Divider';
 import {

@@ -15,14 +15,14 @@ import {
   ErrorBanner,
   parseAmountNumber,
   sanitizeAmountText,
-} from '@/components/add/AddFormPrimitives';
+} from '@/components/ui/FormPrimitives';
 import {
   CompactGlossyFooter,
   type DropdownItem,
   GlossDarkBox,
   GlossyDropdown,
   VerticalDateRoller,
-} from '@/components/add/GlossyAddPrimitives';
+} from '@/components/ui/GlossyPrimitives';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useLoans } from '@/hooks/useLoans';
 import { formatINR, PlutoTheme } from '@/theme/tokens';

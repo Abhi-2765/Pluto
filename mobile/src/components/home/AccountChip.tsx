@@ -11,7 +11,7 @@ import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Plus } from 'lucide-react-native';
 
-import { AmountText } from '@/components/ui/AmountText';
+import { AmountText } from '@/components/finance/AmountText';
 import { PlutoTheme } from '@/theme/tokens';
 import type { BankAccount } from '@/types/finance';
 

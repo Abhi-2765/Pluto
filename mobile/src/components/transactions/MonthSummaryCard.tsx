@@ -8,7 +8,7 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 
-import { AmountText } from '@/components/ui/AmountText';
+import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
 import { PlutoTheme } from '@/theme/tokens';
 

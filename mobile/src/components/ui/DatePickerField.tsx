@@ -13,16 +13,14 @@ import { Divider } from '@/components/ui/Divider';
 import { PlutoTheme } from '@/theme/tokens';
 import {
   buildMonthGrid,
+  formatCalendarDate,
   getTodayDate,
   MONTH_FULL,
-  MONTH_SHORT,
   pad2,
   WEEKDAYS,
-} from '@/utils/ledger';
+} from '@/utils/date';
 
-export function formatCalendarDate(date: Date): string {
-  return `${pad2(date.getDate())} ${MONTH_SHORT[date.getMonth()]} ${date.getFullYear()}`;
-}
+export { formatCalendarDate };
 
 interface DatePickerFieldProps {
   label: string;

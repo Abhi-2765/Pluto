@@ -1,0 +1,545 @@
+import type { SQLiteBindValue } from 'expo-sqlite';
+
+import { getDb } from '@/db';
+import type { PlutoBackupPayload } from '@/types/sync';
+import type { DbUser } from '@/types/users';
+
+/** Exports all user-scoped SQLite tables into a portable JSON snapshot. */
+export async function exportUserSnapshot(
+  user: DbUser
+): Promise<PlutoBackupPayload> {
+  const db = await getDb();
+  const uid = user.id;
+
+  const [
+    bank_accounts,
+    credit_cards,
+    categories,
+    budgets,
+    holdings,
+    holding_transactions,
+    goals,
+    loans,
+    loan_payments,
+    friends,
+    splits_friends,
+    friends_group,
+    group_members,
+    group_expenses,
+    transactions,
+    attachments,
+  ] = await Promise.all([
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM bank_accounts WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM credit_cards WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM categories WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM budgets WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM holdings WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      `SELECT ht.* FROM holding_transactions ht
+       JOIN holdings h ON h.id = ht.holding_id
+       WHERE h.user_id = ?;`,
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM goals WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM loans WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      `SELECT lp.* FROM loan_payments lp
+       JOIN loans l ON l.id = lp.loan_id
+       WHERE l.user_id = ?;`,
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM friends WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM splits_friends WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      `SELECT fg.* FROM friends_group fg
+       JOIN group_members gm ON gm.group_id = fg.id
+       WHERE gm.user_id = ?;`,
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      `SELECT gm.* FROM group_members gm
+       WHERE EXISTS (
+         SELECT 1 FROM group_members gm2
+         WHERE gm2.group_id = gm.group_id AND gm2.user_id = ?
+       );`,
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      `SELECT ge.* FROM group_expenses ge
+       WHERE EXISTS (
+         SELECT 1 FROM group_members gm
+         WHERE gm.group_id = ge.group_id AND gm.user_id = ?
+       );`,
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM transactions WHERE user_id = ?;',
+      [uid]
+    ),
+    db.getAllAsync<Record<string, unknown>>(
+      'SELECT * FROM attachments WHERE user_id = ?;',
+      [uid]
+    ),
+  ]);
+
+  return {
+    version: 1,
+    exportedAt: Date.now(),
+    user: {
+      public_id: user.public_id,
+      name: user.name,
+      email: user.email,
+      username: user.username,
+      phone: user.phone,
+    },
+    tables: {
+      bank_accounts,
+      credit_cards,
+      categories,
+      budgets,
+      holdings,
+      holding_transactions,
+      goals,
+      loans,
+      loan_payments,
+      friends,
+      splits_friends,
+      friends_group,
+      group_members,
+      group_expenses,
+      transactions,
+      attachments,
+    },
+  };
+}
+
+function remapId(
+  map: Map<number, number>,
+  oldId: unknown
+): number | null {
+  if (typeof oldId !== 'number') return null;
+  return map.get(oldId) ?? null;
+}
+
+function val(v: unknown): SQLiteBindValue {
+  if (v === undefined) return null;
+  return v as SQLiteBindValue;
+}
+
+/**
+ * Atomically replaces the active user's local SQLite ledger with a decrypted
+ * backup snapshot, remapping auto-increment IDs to preserve foreign keys.
+ */
+export async function restoreUserSnapshot(
+  userId: number,
+  payload: PlutoBackupPayload
+): Promise<void> {
+  const db = await getDb();
+  const t = payload.tables;
+
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    // Delete user-owned root tables; ON DELETE CASCADE clears child rows.
+    await txn.runAsync('DELETE FROM attachments WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM transactions WHERE user_id = ?;', [userId]);
+    await txn.runAsync(
+      `DELETE FROM friends_group
+       WHERE id IN (SELECT group_id FROM group_members WHERE user_id = ?);`,
+      [userId]
+    );
+    await txn.runAsync('DELETE FROM friends WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM loans WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM goals WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM holdings WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM budgets WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM categories WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM credit_cards WHERE user_id = ?;', [userId]);
+    await txn.runAsync('DELETE FROM bank_accounts WHERE user_id = ?;', [userId]);
+
+    const accountMap = new Map<number, number>();
+    for (const r of t.bank_accounts ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO bank_accounts
+         (public_id, user_id, name, kind, is_primary, balance, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          val(r.name),
+          val(r.kind),
+          val(r.is_primary),
+          val(r.balance),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') accountMap.set(r.id, res.lastInsertRowId);
+    }
+
+    const cardMap = new Map<number, number>();
+    for (const r of t.credit_cards ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO credit_cards
+         (public_id, user_id, linked_account_id, name, network, outstanding, credit_limit, billing_day, due_day, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          remapId(accountMap, r.linked_account_id),
+          val(r.name),
+          val(r.network),
+          val(r.outstanding),
+          val(r.credit_limit),
+          val(r.billing_day),
+          val(r.due_day),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') cardMap.set(r.id, res.lastInsertRowId);
+    }
+
+    const categoryMap = new Map<number, number>();
+    for (const r of t.categories ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO categories
+         (public_id, user_id, name, type, emoji, color, group_name, sort_order, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          val(r.name),
+          val(r.type),
+          val(r.emoji),
+          val(r.color),
+          val(r.group_name),
+          val(r.sort_order),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') categoryMap.set(r.id, res.lastInsertRowId);
+    }
+
+    const budgetMap = new Map<number, number>();
+    for (const r of t.budgets ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO budgets
+         (public_id, user_id, category_id, name, recurrence, start_date, end_date, spent_amount, limit_amount, rollover_enabled, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          remapId(categoryMap, r.category_id),
+          val(r.name),
+          val(r.recurrence),
+          val(r.start_date),
+          val(r.end_date),
+          val(r.spent_amount),
+          val(r.limit_amount),
+          val(r.rollover_enabled),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') budgetMap.set(r.id, res.lastInsertRowId);
+    }
+
+    const holdingMap = new Map<number, number>();
+    for (const r of t.holdings ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO holdings
+         (public_id, user_id, name, category, invested, is_sip, sip_amount, sip_status, sip_frequency, next_sip_date, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          val(r.name),
+          val(r.category),
+          val(r.invested),
+          val(r.is_sip),
+          val(r.sip_amount),
+          val(r.sip_status),
+          val(r.sip_frequency),
+          val(r.next_sip_date),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') holdingMap.set(r.id, res.lastInsertRowId);
+    }
+
+    for (const r of t.holding_transactions ?? []) {
+      const holdingId = remapId(holdingMap, r.holding_id);
+      if (!holdingId) continue;
+      await txn.runAsync(
+        `INSERT INTO holding_transactions
+         (public_id, holding_id, tx_type, amount, account_id, tx_date, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          holdingId,
+          val(r.tx_type),
+          val(r.amount),
+          remapId(accountMap, r.account_id),
+          val(r.tx_date),
+          val(r.note),
+          val(r.created_at),
+        ]
+      );
+    }
+
+    for (const r of t.goals ?? []) {
+      await txn.runAsync(
+        `INSERT INTO goals
+         (public_id, user_id, linked_account_id, linked_holding_id, name, where_saving, saved_amount, target_amount, monthly_pace, target_date, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          remapId(accountMap, r.linked_account_id),
+          remapId(holdingMap, r.linked_holding_id),
+          val(r.name),
+          val(r.where_saving),
+          val(r.saved_amount),
+          val(r.target_amount),
+          val(r.monthly_pace),
+          val(r.target_date),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+    }
+
+    const loanMap = new Map<number, number>();
+    for (const r of t.loans ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO loans
+         (public_id, user_id, linked_account_id, name, outstanding, emi_amount, interest_rate_bps, interest_period, repayment_frequency, due_day, paid_installments, total_installments, is_current_period_paid, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          remapId(accountMap, r.linked_account_id),
+          val(r.name),
+          val(r.outstanding),
+          val(r.emi_amount),
+          val(r.interest_rate_bps),
+          val(r.interest_period),
+          val(r.repayment_frequency),
+          val(r.due_day),
+          val(r.paid_installments),
+          val(r.total_installments),
+          val(r.is_current_period_paid),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') loanMap.set(r.id, res.lastInsertRowId);
+    }
+
+    for (const r of t.loan_payments ?? []) {
+      const loanId = remapId(loanMap, r.loan_id);
+      if (!loanId) continue;
+      await txn.runAsync(
+        `INSERT INTO loan_payments
+         (public_id, loan_id, account_id, amount, paid_date, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          loanId,
+          remapId(accountMap, r.account_id),
+          val(r.amount),
+          val(r.paid_date),
+          val(r.note),
+          val(r.created_at),
+        ]
+      );
+    }
+
+    const friendMap = new Map<number, number>();
+    for (const r of t.friends ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO friends
+         (public_id, user_id, friend_id, name, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          val(r.friend_id),
+          val(r.name),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') friendMap.set(r.id, res.lastInsertRowId);
+    }
+
+    for (const r of t.splits_friends ?? []) {
+      const friendId = remapId(friendMap, r.friend_id);
+      if (!friendId) continue;
+      await txn.runAsync(
+        `INSERT INTO splits_friends
+         (public_id, user_id, friend_id, category_id, title, paid_by, amount, user_share_pct, settled, account_id, tx_date, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          friendId,
+          remapId(categoryMap, r.category_id),
+          val(r.title),
+          val(r.paid_by),
+          val(r.amount),
+          val(r.user_share_pct ?? 50),
+          val(r.settled ?? 0),
+          remapId(accountMap, r.account_id),
+          val(r.tx_date),
+          val(r.note),
+          val(r.created_at),
+          val(r.updated_at ?? r.created_at),
+        ]
+      );
+    }
+
+    const groupMap = new Map<number, number>();
+    for (const r of t.friends_group ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO friends_group
+         (public_id, name, initials, is_archived, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          val(r.name),
+          val(r.initials),
+          val(r.is_archived),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') groupMap.set(r.id, res.lastInsertRowId);
+    }
+
+    for (const r of t.group_members ?? []) {
+      const groupId = remapId(groupMap, r.group_id);
+      if (!groupId || typeof r.user_id !== 'number') continue;
+      await txn.runAsync(
+        `INSERT OR IGNORE INTO group_members (group_id, user_id)
+         VALUES (?, ?);`,
+        [groupId, r.user_id]
+      );
+    }
+
+    const groupExpenseMap = new Map<number, number>();
+    for (const r of t.group_expenses ?? []) {
+      const groupId = remapId(groupMap, r.group_id);
+      if (!groupId) continue;
+      const res = await txn.runAsync(
+        `INSERT INTO group_expenses
+         (public_id, group_id, category_id, title, paid_by_user_id, total_paid, split_json, tx_date, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          groupId,
+          remapId(categoryMap, r.category_id),
+          val(r.title),
+          val(r.paid_by_user_id),
+          val(r.total_paid),
+          val(r.split_json ?? '{}'),
+          val(r.tx_date),
+          val(r.note),
+          val(r.created_at),
+          val(r.updated_at ?? r.created_at),
+        ]
+      );
+      if (typeof r.id === 'number') {
+        groupExpenseMap.set(r.id, res.lastInsertRowId);
+      }
+    }
+
+    const txMap = new Map<number, number>();
+    for (const r of t.transactions ?? []) {
+      const res = await txn.runAsync(
+        `INSERT INTO transactions
+         (public_id, user_id, kind, direction, amount, personal_share, category_id, title, note, account_id, to_account_id, credit_card_id, budget_id, source_type, source_id, tx_date, metadata_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          val(r.kind),
+          val(r.direction),
+          val(r.amount),
+          val(r.personal_share),
+          remapId(categoryMap, r.category_id),
+          val(r.title),
+          val(r.note),
+          remapId(accountMap, r.account_id),
+          remapId(accountMap, r.to_account_id),
+          remapId(cardMap, r.credit_card_id),
+          remapId(budgetMap, r.budget_id),
+          val(r.source_type),
+          val(r.source_id),
+          val(r.tx_date),
+          val(r.metadata_json),
+          val(r.created_at),
+          val(r.updated_at),
+        ]
+      );
+      if (typeof r.id === 'number') txMap.set(r.id, res.lastInsertRowId);
+    }
+
+    for (const r of t.attachments ?? []) {
+      const txId = remapId(txMap, r.transaction_id);
+      const geId = remapId(groupExpenseMap, r.group_expense_id);
+      if (!txId && !geId) continue;
+      await txn.runAsync(
+        `INSERT INTO attachments
+         (public_id, user_id, transaction_id, group_expense_id, file_name, local_uri, mime_type, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+        [
+          val(r.public_id),
+          userId,
+          txId,
+          geId,
+          val(r.file_name),
+          val(r.local_uri),
+          val(r.mime_type),
+          val(r.created_at),
+        ]
+      );
+    }
+  });
+}

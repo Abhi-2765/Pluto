@@ -13,7 +13,7 @@ import {
   SheetDeleteButton,
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
-import { getLimitLeftColor } from '@/utils/creditCards';
+import { getLimitLeftColor } from '@/theme/visuals';
 import { formatINR } from '@/theme/tokens';
 import type { CardNetwork, CreditCardItem } from '@/types/finance';
 import { clampDay } from '@/utils/ledger';

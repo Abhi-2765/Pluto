@@ -15,13 +15,13 @@ import {
   ErrorBanner,
   parseAmountNumber,
   sanitizeAmountText,
-} from '@/components/add/AddFormPrimitives';
+} from '@/components/ui/FormPrimitives';
 import {
   CompactGlossyFooter,
   type DropdownItem,
   GlossDarkBox,
   GlossyDropdown,
-} from '@/components/add/GlossyAddPrimitives';
+} from '@/components/ui/GlossyPrimitives';
 import {
   ACCOUNT_NAME_MAX,
   ACCOUNT_TYPE_PRESETS,

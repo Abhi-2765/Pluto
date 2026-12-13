@@ -1,3 +1,3 @@
-import { GroupHistoryScreen } from '@/screens/GroupHistoryScreen';
+import { GroupHistoryScreen } from '@/screens/lending/GroupHistoryScreen';
 
 export default GroupHistoryScreen;

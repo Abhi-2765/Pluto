@@ -1,3 +1,3 @@
-import { AddSplitScreen } from '@/screens/AddSplitScreen';
+import { AddSplitScreen } from '@/screens/lending/AddSplitScreen';
 
 export default AddSplitScreen;

@@ -21,7 +21,7 @@ import {
   ErrorBanner,
   parseAmountNumber,
   sanitizeAmountText,
-} from '@/components/add/AddFormPrimitives';
+} from '@/components/ui/FormPrimitives';
 import {
   AttachmentField,
   CompactGlossyFooter,
@@ -29,12 +29,12 @@ import {
   GlossDarkBox,
   GlossyDropdown,
   VerticalDateRoller,
-} from '@/components/add/GlossyAddPrimitives';
+} from '@/components/ui/GlossyPrimitives';
 import { CategoryModal } from '@/components/transactions/CategoryModal';
 import {
   CategoryIcon,
   getCategoryAccentColor,
-} from '@/components/ui/CategoryIcon';
+} from '@/components/finance/CategoryIcon';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useCreditCards } from '@/hooks/useCreditCards';
 import { usePlan } from '@/hooks/usePlan';

@@ -1,3 +1,3 @@
-import { CategoryHoldingsScreen } from '@/screens/CategoryHoldingsScreen';
+import { CategoryHoldingsScreen } from '@/screens/invest/CategoryHoldingsScreen';
 
 export default CategoryHoldingsScreen;

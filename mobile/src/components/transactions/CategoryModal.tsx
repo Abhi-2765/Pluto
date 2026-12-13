@@ -24,7 +24,7 @@ import {
 import {
   CompactGlossyFooter,
   GlossDarkBox,
-} from '@/components/add/GlossyAddPrimitives';
+} from '@/components/ui/GlossyPrimitives';
 import {
   CategoryBadge,
   CategoryIcon,
@@ -32,7 +32,7 @@ import {
   getAccentContrastColor,
   getCategoryAccentColor,
   withHexAlpha,
-} from '@/components/ui/CategoryIcon';
+} from '@/components/finance/CategoryIcon';
 import { Divider } from '@/components/ui/Divider';
 import { ExpandableSheet } from '@/components/ui/ExpandableSheet';
 import { PlutoTheme } from '@/theme/tokens';

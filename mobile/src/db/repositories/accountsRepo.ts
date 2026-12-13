@@ -23,7 +23,7 @@ function mapAccount(row: DbBankAccountRow): BankAccount {
   };
 }
 
-export async function listBankAccounts(userId: number): Promise<BankAccount[]> {
+export async function listBankAccountsDb(userId: number): Promise<BankAccount[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<DbBankAccountRow>(
     `SELECT * FROM bank_accounts
@@ -33,6 +33,9 @@ export async function listBankAccounts(userId: number): Promise<BankAccount[]> {
   );
   return rows.map(mapAccount);
 }
+
+/** @deprecated Use `listBankAccountsDb` instead. */
+export const listBankAccounts = listBankAccountsDb;
 
 export async function createBankAccountDb(
   userId: number,

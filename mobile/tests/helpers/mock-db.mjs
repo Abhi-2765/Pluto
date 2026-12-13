@@ -37,9 +37,11 @@ function allocId() {
 }
 
 // --- Bank Accounts ---
-export async function listBankAccounts(_userId) {
+export async function listBankAccountsDb(_userId) {
   return db.accounts.filter((a) => !a.archived).map((a) => ({ ...a }));
 }
+
+export const listBankAccounts = listBankAccountsDb;
 
 export async function createBankAccountDb(_userId, input) {
   const id = String(allocId());

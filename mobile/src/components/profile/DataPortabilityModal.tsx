@@ -24,7 +24,7 @@ import {
   exportUserSnapshot,
   parseTransactionsCsv,
   restoreUserSnapshot,
-} from '@/services/dataPortability';
+} from '@/services/portability';
 import { PlutoTheme } from '@/theme/tokens';
 import type { PlutoBackupPayload } from '@/types/sync';
 

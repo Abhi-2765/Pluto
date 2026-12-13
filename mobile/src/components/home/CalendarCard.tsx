@@ -4,9 +4,9 @@ import { router, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 
-import { AmountText } from '@/components/ui/AmountText';
+import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
-import { TransactionRow } from '@/components/ui/TransactionRow';
+import { TransactionRow } from '@/components/finance/TransactionRow';
 import { PlutoTheme } from '@/theme/tokens';
 import type { ActivityTransaction, DayActivity } from '@/types/finance';
 import {

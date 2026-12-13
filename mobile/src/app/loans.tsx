@@ -1,3 +1,3 @@
-import { LoansScreen } from '@/screens/LoansScreen';
+import { LoansScreen } from '@/screens/loans/LoansScreen';
 
 export default LoansScreen;

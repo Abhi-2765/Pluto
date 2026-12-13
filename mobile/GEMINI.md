@@ -11,12 +11,16 @@
 - **Framework:** Expo + React Native + TypeScript (`strict`)
 - **Routing:** Expo Router (`src/app/` directory; thin route wrappers & `_layout.tsx` only)
 - **Directory Structure:**
-  - `src/screens/` — Screen implementations (`*Screen.tsx`, e.g. `HomeScreen.tsx`, `TransactionsScreen.tsx`)
-  - `src/components/layout/` — App shell & navigation chrome (`TopBar.tsx`, `BottomBar.tsx`, `ScreenContainer.tsx`)
-  - `src/components/ui/` — Generic, reusable UI primitives (e.g. `Divider.tsx`, `GlassCard.tsx`, `SectionHeader.tsx`, `AmountText.tsx`, `TransactionRow.tsx`)
-  - `src/components/<feature>/` — Feature/screen-specific components (e.g. `src/components/home/AccountChip.tsx`, `src/components/home/CalendarCard.tsx`)
-  - `src/theme/` — Design tokens (`tokens.ts`)
-  - `src/hooks/`, `src/utils/`, `src/types/`, `src/data/` — Shared hooks, utilities, types, and UI mock data
+  - `src/screens/<feature>/` — Feature-grouped screen implementations (`*Screen.tsx`, e.g. `src/screens/home/HomeScreen.tsx`, `src/screens/transactions/TransactionsScreen.tsx`)
+  - `src/components/layout/` — App shell & navigation chrome (`TopBar.tsx`, `BottomBar.tsx`, `ScreenContainer.tsx`, `MenuDrawer.tsx`, `AddButton.tsx`, `QuickAddOverlay.tsx`)
+  - `src/components/ui/` — Pure presentational UI primitives (`Divider.tsx`, `GlassCard.tsx`, `SectionHeader.tsx`, `FormPrimitives.tsx`, `GlossyPrimitives.tsx`, `RuledForm.tsx`, barrel `index.ts`)
+  - `src/components/finance/` — Domain-coupled financial widgets (`AmountText.tsx`, `TransactionRow.tsx`, `CategoryIcon.tsx`)
+  - `src/components/<feature>/` — Feature/screen-specific components (e.g. `src/components/home/AccountChip.tsx`, `src/components/lending/GroupMembersModal.tsx`)
+  - `src/hooks/context/` & `src/hooks/ui/` — Context providers & UI state hooks (barrel `src/hooks/index.ts`)
+  - `src/services/` — Pure TypeScript domain & portability services (`accountsService.ts`, `lendingService.ts`, `portability/`)
+  - `src/db/` — SQLite client, schema, migrations & `repositories/`
+  - `src/theme/` — Design tokens (`tokens.ts`) & visual registries (`visuals.ts`)
+  - `src/utils/` & `src/types/` — Pure TS utilities (`date.ts`, `ledgerMath.ts`, `addEntry.ts`, etc.) and domain-split types (`src/types/index.ts`)
 - **Naming:** Simple, non-conflicting, easy-to-guess names (`PascalCase.tsx` for components, `camelCase.ts` for utilities/types, `useCamelCase.ts` for hooks; screen files match route names e.g. `invest.tsx` → `InvestScreen.tsx`).
 - **Font:** `Plus Jakarta Sans` (tabular numerals for all `₹` amounts, Indian grouping e.g. `₹12,45,300`)
 - **Packages:** Always install with `npx expo install <pkg>`
