@@ -19,14 +19,16 @@ import {
   type DropdownItem,
   GlossDarkBox,
   GlossyDropdown,
+  VerticalDateRoller,
 } from '@/components/add/GlossyAddPrimitives';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
+import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useInvestments } from '@/hooks/useInvestments';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { HoldingTxType, InvestmentCategory } from '@/types/finance';
 import { INVESTMENT_CATEGORY_EMOJI } from '@/utils/categories';
-import { getTodayLabel } from '@/utils/ledger';
+import { getTodayDate } from '@/utils/ledger';
 
 const MODE_OPTIONS: readonly DropdownItem<HoldingTxType>[] = [
   { value: 'Buy', label: 'Buy' },
@@ -76,6 +78,7 @@ export function InvestmentForm({
     () => accounts.find((a) => a.isPrimary)?.id ?? accounts[0]?.id ?? null
   );
   const [note, setNote] = useState('');
+  const [date, setDate] = useState<Date>(() => getTodayDate());
   const [error, setError] = useState<string | null>(null);
 
   const accentColor =
@@ -129,13 +132,15 @@ export function InvestmentForm({
       return;
     }
 
+    const dateLabel = formatCalendarDate(date);
+
     if (mode === 'Sell') {
       if (!effectiveHoldingId) {
         setError('Select a holding to sell from.');
         return;
       }
       addHoldingTransaction(effectiveHoldingId, {
-        dateLabel: getTodayLabel(),
+        dateLabel,
         type: 'Sell',
         amount,
         accountId: accountId ?? undefined,
@@ -160,7 +165,8 @@ export function InvestmentForm({
           sipFrequency: mode === 'SIP' ? sipFrequency : undefined,
           sipStatus: mode === 'SIP' ? 'Active' : undefined,
         },
-        accountId ?? undefined
+        accountId ?? undefined,
+        dateLabel
       );
       onSuccess();
       return;
@@ -168,7 +174,7 @@ export function InvestmentForm({
 
     if (effectiveHoldingId) {
       addHoldingTransaction(effectiveHoldingId, {
-        dateLabel: getTodayLabel(),
+        dateLabel,
         type: mode,
         amount,
         accountId: accountId ?? undefined,
@@ -217,6 +223,14 @@ export function InvestmentForm({
 
         <View style={styles.errorWrap}>
           <ErrorBanner message={error} />
+        </View>
+
+        <View style={styles.dateSection}>
+          <VerticalDateRoller
+            value={date}
+            onChange={setDate}
+            accentColor={accentColor}
+          />
         </View>
 
         {/* 50/50 Dropdown Row: Mode + Account */}
@@ -384,6 +398,10 @@ const styles = StyleSheet.create({
   },
   errorWrap: {
     paddingHorizontal: 20,
+  },
+  dateSection: {
+    paddingHorizontal: 20,
+    marginBottom: 14,
   },
   dropdownPairRow: {
     paddingHorizontal: 20,

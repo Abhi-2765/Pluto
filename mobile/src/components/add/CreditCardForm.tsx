@@ -14,11 +14,13 @@ import {
   type DropdownItem,
   GlossDarkBox,
   GlossyDropdown,
+  VerticalDateRoller,
 } from '@/components/add/GlossyAddPrimitives';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useCreditCards } from '@/hooks/useCreditCards';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { CardNetwork } from '@/types/finance';
+import { getTodayDate, toDateKey } from '@/utils/ledger';
 
 const CARD_ADD_PNG = require('../../../assets/icons/credit-cards.png');
 const CARD_PAY_PNG = require('../../../assets/icons/card-pay-bill.png');
@@ -63,6 +65,7 @@ export function CreditCardForm({
   const [accountId, setAccountId] = useState<string | null>(
     () => accounts.find((a) => a.isPrimary)?.id ?? accounts[0]?.id ?? null
   );
+  const [date, setDate] = useState<Date>(() => getTodayDate());
   const [error, setError] = useState<string | null>(null);
 
   const accentColor = mode === 'add-card' ? PlutoTheme.colors.amber : '#22C55E';
@@ -127,6 +130,7 @@ export function CreditCardForm({
       cardId: selectedCardId,
       amount: payAmount,
       accountId: accountId ?? undefined,
+      dateKey: toDateKey(date),
     });
     onSuccess();
   };
@@ -186,6 +190,16 @@ export function CreditCardForm({
         <View style={styles.errorWrap}>
           <ErrorBanner message={error} />
         </View>
+
+        {mode === 'pay-bill' ? (
+          <View style={styles.dateSection}>
+            <VerticalDateRoller
+              value={date}
+              onChange={setDate}
+              accentColor={accentColor}
+            />
+          </View>
+        ) : null}
 
         {/* 50/50 Dropdown Row */}
         <View style={styles.dropdownPairRow}>
@@ -387,6 +401,10 @@ const styles = StyleSheet.create({
   },
   errorWrap: {
     paddingHorizontal: 20,
+  },
+  dateSection: {
+    paddingHorizontal: 20,
+    marginBottom: 14,
   },
   dropdownPairRow: {
     paddingHorizontal: 20,

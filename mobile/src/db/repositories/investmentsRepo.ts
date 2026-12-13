@@ -1,4 +1,5 @@
 import { getDb, withUniquePublicId } from '@/db/client';
+import { generatePublicId } from '@/db/publicId';
 import type {
   HoldingTransaction,
   HoldingTxType,
@@ -85,7 +86,10 @@ export async function createHoldingDb(
   return withUniquePublicId(async (holdingPubId) => {
     let holdingId = 0;
     let initialTxId: number | null = null;
-    const txPubId = initialTx ? holdingPubId.slice(0, 8) + 'X' : '';
+    let txPubId = initialTx ? generatePublicId() : '';
+    while (txPubId === holdingPubId) {
+      txPubId = generatePublicId();
+    }
 
     await db.withExclusiveTransactionAsync(async (txn) => {
       const hRes = await txn.runAsync(
@@ -146,19 +150,16 @@ export async function createHoldingDb(
 export async function updateHoldingMetaDb(
   userId: number,
   holdingId: number,
-  patch: Partial<
-    Pick<
-      InvestmentItem,
-      | 'name'
-      | 'category'
-      | 'invested'
-      | 'isSip'
-      | 'sipAmount'
-      | 'sipStatus'
-      | 'sipFrequency'
-      | 'nextSipLabel'
-    >
-  >
+  patch: Partial<{
+    name: string;
+    category: InvestmentItem['category'];
+    invested: number;
+    isSip: boolean;
+    sipAmount: number | null;
+    sipStatus: SipStatus | null;
+    sipFrequency: InvestmentItem['sipFrequency'] | null;
+    nextSipLabel: string | null;
+  }>
 ): Promise<void> {
   const db = await getDb();
   const existing = await db.getFirstAsync<DbHoldingRow>(

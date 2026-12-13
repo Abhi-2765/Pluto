@@ -106,6 +106,7 @@ export const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
   { name: 'Health', type: 'Expense', emoji: '🩺', color: '#14B8A6', groupName: 'Health & Care' },
   { name: 'Entertainment', type: 'Expense', emoji: '🎬', color: '#6366F1', groupName: 'Entertainment & Edu' },
   { name: 'Salary', type: 'Income', emoji: '💼', color: '#00E57A', groupName: 'Earnings' },
+  { name: 'Allowance', type: 'Income', emoji: '🪙', color: '#E8C468', groupName: 'Earnings' },
   { name: 'Freelance', type: 'Income', emoji: '🧑‍💻', color: '#2F6BFF', groupName: 'Earnings' },
   { name: 'Dividends', type: 'Income', emoji: '💹', color: '#E8C468', groupName: 'Returns' },
   { name: 'Refunds', type: 'Income', emoji: '↩️', color: '#14B8A6', groupName: 'Other' },
@@ -235,6 +236,7 @@ export const CATEGORY_PRESET_GROUPS: Record<CategoryType, CategoryPresetGroup[]>
       groupName: 'Earnings',
       items: [
         { id: 'preset-inc-salary', name: 'Salary', type: 'Income', emoji: '💼', icon: 'briefcase', color: '#00E57A' },
+        { id: 'preset-inc-allowance', name: 'Allowance', type: 'Income', emoji: '🪙', icon: 'coins', color: '#E8C468' },
         { id: 'preset-inc-overtime', name: 'Overtime & Shift', type: 'Income', emoji: '⏱️', icon: 'clock', color: '#14B8A6' },
         { id: 'preset-inc-freelance', name: 'Freelance', type: 'Income', emoji: '🧑‍💻', icon: 'code-xml', color: '#2F6BFF' },
         { id: 'preset-inc-consulting', name: 'Consulting', type: 'Income', emoji: '📜', icon: 'scroll-text', color: '#6366F1' },

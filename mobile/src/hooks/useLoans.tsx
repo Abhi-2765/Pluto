@@ -58,7 +58,17 @@ export function LoansProvider({ children }: { children: React.ReactNode }) {
 
   const createLoan = useCallback(
     (input: LoanInput) => {
-      if (!user) return;
+      if (
+        !user ||
+        !input.name.trim() ||
+        !(input.emiAmount > 0) ||
+        !(input.totalInstallments > 0) ||
+        input.dueDay < 1 ||
+        input.dueDay > 31 ||
+        input.outstanding < 0
+      ) {
+        return;
+      }
       void createLoanDb(user.id, input).then((created) => {
         setLoans((prev) => [created, ...prev]);
       });
@@ -68,6 +78,16 @@ export function LoansProvider({ children }: { children: React.ReactNode }) {
 
   const updateLoan = useCallback(
     (id: string, input: LoanInput) => {
+      if (
+        !input.name.trim() ||
+        !(input.emiAmount > 0) ||
+        !(input.totalInstallments > 0) ||
+        input.dueDay < 1 ||
+        input.dueDay > 31 ||
+        input.outstanding < 0
+      ) {
+        return;
+      }
       setLoans((prev) =>
         prev.map((item) => (item.id === id ? { id, ...input } : item))
       );
@@ -103,14 +123,18 @@ export function LoansProvider({ children }: { children: React.ReactNode }) {
       note?: string;
     }) => {
       const target = loans.find((l) => l.id === loanId);
-      if (!target) return;
+      const absAmount = Math.round(amount * 100) / 100;
+      if (!target || !Number.isFinite(absAmount) || absAmount <= 0) return;
 
       setLoans((prev) =>
         prev.map((loan) => {
           if (loan.id !== loanId) return loan;
           return {
             ...loan,
-            outstanding: Math.max(0, loan.outstanding - amount),
+            outstanding: Math.max(
+              0,
+              Math.round((loan.outstanding - absAmount) * 100) / 100
+            ),
             paidInstallments: Math.min(
               loan.totalInstallments,
               loan.paidInstallments + 1
@@ -121,33 +145,39 @@ export function LoansProvider({ children }: { children: React.ReactNode }) {
       );
 
       const paidDate = dateKey ?? TODAY_DATE_KEY;
+      const recordEmiLedger = (sourceRef: string) => {
+        recordExpenseTransaction({
+          title: target.name,
+          amount: absAmount,
+          accountId,
+          badge: 'EMI',
+          emoji: SYSTEM_TX_META.emi.emoji,
+          categoryId: 'lnd-repayment',
+          categoryName: 'Loan EMI',
+          categoryColor: SYSTEM_TX_META.emi.color,
+          kind: 'expense',
+          metaPrefix: 'Loan EMI',
+          dateKey: paidDate,
+          note,
+          sourceRef,
+        });
+      };
+
       if (user && /^\d+$/.test(loanId)) {
         const numericAcc =
           accountId && /^\d+$/.test(accountId) ? Number(accountId) : undefined;
         void recordLoanPaymentDb(
           user.id,
           Number(loanId),
-          amount,
+          absAmount,
           paidDate,
           numericAcc,
           note
         ).then((paymentId) => {
-          recordExpenseTransaction({
-            title: target.name,
-            amount,
-            accountId,
-            badge: 'EMI',
-            emoji: SYSTEM_TX_META.emi.emoji,
-            categoryId: 'lnd-repayment',
-            categoryName: 'Loan EMI',
-            categoryColor: SYSTEM_TX_META.emi.color,
-            kind: 'expense',
-            metaPrefix: 'Loan EMI',
-            dateKey: paidDate,
-            note,
-            sourceRef: `loan_emi:${paymentId}`,
-          });
+          recordEmiLedger(`loan_emi:${paymentId}`);
         });
+      } else {
+        recordEmiLedger(`loan_emi:${loanId}:${Date.now()}`);
       }
     },
     [loans, recordExpenseTransaction, user]

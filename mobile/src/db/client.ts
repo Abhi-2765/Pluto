@@ -3,6 +3,12 @@ import * as SQLite from 'expo-sqlite';
 import { DEFAULT_CATEGORIES } from '@/utils/categories';
 import { generatePublicId } from '@/db/publicId';
 import { SCHEMA_SQL, SCHEMA_VERSION } from '@/db/schema';
+import {
+  APP_VERSION,
+  getVersionRecord,
+  VERSION_HISTORY,
+  type VersionRecord,
+} from '@/db/versionRegistry';
 
 const DB_NAME = 'pluto.db';
 
@@ -18,6 +24,9 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
   const currentVersion = row?.user_version ?? 0;
 
   if (currentVersion < SCHEMA_VERSION) {
+    if (currentVersion > 0) {
+      await createPreMigrationSnapshot(db, currentVersion, SCHEMA_VERSION);
+    }
     const needsV4Migration = currentVersion > 0 && currentVersion < 4;
     if (needsV4Migration) {
       await db.execAsync('PRAGMA foreign_keys = OFF;');
@@ -39,6 +48,13 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
         if (needsV4Migration) {
           await migrateLendingToV4(txn);
         }
+        if (currentVersion > 0 && currentVersion < 5) {
+          await migrateToV5(txn);
+        }
+        if (currentVersion > 0 && currentVersion < 6) {
+          await migrateToV6(txn);
+        }
+        await recordMigrationHistory(txn, currentVersion, SCHEMA_VERSION);
         await txn.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION};`);
       });
     } finally {
@@ -50,6 +66,134 @@ async function migrate(db: SQLite.SQLiteDatabase): Promise<void> {
 
   await portLogOnlyInvestmentTransactions(db);
   await updateCategoryEmojisV2(db);
+}
+
+async function createPreMigrationSnapshot(
+  db: SQLite.SQLiteDatabase,
+  fromVersion: number,
+  toVersion: number
+): Promise<string | null> {
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dir = SQLite.defaultDatabaseDirectory;
+    const path = `${dir}/pluto-pre-v${toVersion}-from-v${fromVersion}-${stamp}.db`;
+    await db.execAsync(`VACUUM INTO '${path.replace(/'/g, "''")}';`);
+    return path;
+  } catch {
+    return null;
+  }
+}
+
+async function recordMigrationHistory(
+  txn: SQLite.SQLiteDatabase,
+  fromVersion: number,
+  toVersion: number
+): Promise<void> {
+  const now = Date.now();
+  for (let v = Math.max(1, fromVersion + 1); v <= toVersion; v++) {
+    const meta = getVersionRecord(v);
+    await txn.runAsync(
+      `INSERT OR REPLACE INTO schema_migrations (version, app_version, applied_at, notes)
+       VALUES (?, ?, ?, ?);`,
+      [
+        v,
+        meta?.appVersion ?? APP_VERSION,
+        now,
+        meta?.summary ?? `Migrated to schema v${v}`,
+      ]
+    );
+  }
+}
+
+export interface AppliedMigrationRow {
+  version: number;
+  appVersion: string;
+  appliedAt: number;
+  notes: string;
+}
+
+export interface VersionStatus {
+  appVersion: string;
+  schemaVersion: number;
+  dbUserVersion: number;
+  appliedMigrations: AppliedMigrationRow[];
+  history: readonly VersionRecord[];
+}
+
+export async function getVersionStatus(): Promise<VersionStatus> {
+  const db = await getDb();
+  const userVerRow = await db.getFirstAsync<{ user_version: number }>(
+    'PRAGMA user_version;'
+  );
+  const rows = await db.getAllAsync<{
+    version: number;
+    app_version: string;
+    applied_at: number;
+    notes: string;
+  }>(
+    'SELECT version, app_version, applied_at, notes FROM schema_migrations ORDER BY version DESC;'
+  );
+  return {
+    appVersion: APP_VERSION,
+    schemaVersion: SCHEMA_VERSION,
+    dbUserVersion: userVerRow?.user_version ?? SCHEMA_VERSION,
+    appliedMigrations: rows.map((r) => ({
+      version: r.version,
+      appVersion: r.app_version,
+      appliedAt: r.applied_at,
+      notes: r.notes,
+    })),
+    history: VERSION_HISTORY,
+  };
+}
+
+export async function createManualSnapshot(label = 'manual'): Promise<string> {
+  const db = await getDb();
+  const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const path = `${SQLite.defaultDatabaseDirectory}/pluto-${safeLabel}-v${SCHEMA_VERSION}-${stamp}.db`;
+  await db.execAsync(`VACUUM INTO '${path.replace(/'/g, "''")}';`);
+  return path;
+}
+
+async function migrateToV5(txn: SQLite.SQLiteDatabase): Promise<void> {
+  await txn.execAsync(`
+    CREATE TABLE IF NOT EXISTS group_friend_members (
+      group_id  INTEGER NOT NULL REFERENCES friends_group(id) ON DELETE CASCADE,
+      friend_id INTEGER NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+      PRIMARY KEY (group_id, friend_id)
+    );
+  `);
+  const cols = await txn.getAllAsync<{ name: string }>(
+    'PRAGMA table_info(group_expenses);'
+  );
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('paid_by_name')) {
+    await txn.execAsync('ALTER TABLE group_expenses ADD COLUMN paid_by_name TEXT NULL;');
+  }
+  if (!colNames.has('account_id')) {
+    await txn.execAsync(
+      'ALTER TABLE group_expenses ADD COLUMN account_id INTEGER NULL REFERENCES bank_accounts(id) ON DELETE SET NULL;'
+    );
+  }
+  if (!colNames.has('is_settlement')) {
+    await txn.execAsync(
+      'ALTER TABLE group_expenses ADD COLUMN is_settlement INTEGER NOT NULL DEFAULT 0 CHECK(is_settlement IN (0, 1));'
+    );
+  }
+}
+
+async function migrateToV6(txn: SQLite.SQLiteDatabase): Promise<void> {
+  const cols = await txn.getAllAsync<{ name: string }>(
+    'PRAGMA table_info(friends);'
+  );
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has('contact_id')) {
+    await txn.execAsync('ALTER TABLE friends ADD COLUMN contact_id TEXT NULL;');
+  }
+  if (!colNames.has('phone')) {
+    await txn.execAsync('ALTER TABLE friends ADD COLUMN phone TEXT NULL;');
+  }
 }
 
 async function migrateLendingToV4(txn: SQLite.SQLiteDatabase): Promise<void> {

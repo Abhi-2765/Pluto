@@ -31,7 +31,6 @@
 
 - **Build Order:** UI first (with clean mock data & types), then local storage/encryption layer.
 - **Code Quality:** Prioritize maintainability, reusable components, and an easy-to-navigate codebase.
-- **Approval Gate:** Request explicit user approval before **every** code change and **every** package install.
 - **Preference Sync:** Periodically update `GEMINI.md` / `AGENTS.md` to reflect new user preferences.
 
 ---

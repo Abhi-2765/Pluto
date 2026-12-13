@@ -1,87 +1,75 @@
 import React, {
+  memo,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
   useState,
 } from 'react';
 import {
+  FlatList,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableWithoutFeedback,
   View,
 } from 'react-native';
-import { BlurView } from 'expo-blur';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { router, useLocalSearchParams } from 'expo-router';
 import {
   Check,
-  ChevronDown,
-  FileText,
-  Paperclip,
+  ChevronLeft,
+  CreditCard,
+  Landmark,
+  Pencil,
   Plus,
   Search,
+  UserCheck,
+  Users,
   X,
+  Zap,
 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ScreenContainer } from '@/components/layout/ScreenContainer';
-import { CategoryModal } from '@/components/transactions/CategoryModal';
-import { Divider } from '@/components/ui/Divider';
-import { GlassCard } from '@/components/ui/GlassCard';
 import {
-  RuledErrorText,
-  RuledInputRow,
-  RuledSheet,
-  SheetSaveButton,
-} from '@/components/ui/RuledForm';
-import { makeInitials } from '@/utils/lending';
+  ErrorBanner,
+  parseAmountNumber,
+  sanitizeAmountText,
+} from '@/components/add/AddFormPrimitives';
+import {
+  CompactGlossyFooter,
+  type DropdownItem,
+  GlossDarkBox,
+  GlossyDropdown,
+  VerticalDateRoller,
+} from '@/components/add/GlossyAddPrimitives';
+import { CategoryModal } from '@/components/transactions/CategoryModal';
+import {
+  CategoryIcon,
+  getCategoryAccentColor,
+} from '@/components/ui/CategoryIcon';
+import { formatCalendarDate } from '@/components/ui/DatePickerField';
 import { useAccounts } from '@/hooks/useAccounts';
+import { useCreditCards } from '@/hooks/useCreditCards';
 import { useLending } from '@/hooks/useLending';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { CategoryItem } from '@/types/finance';
+import { loadDeviceContacts, type PickedContact } from '@/utils/contacts';
+import { getTodayDate } from '@/utils/ledger';
 
-const MIDDLE_BUTTON_GRADIENT: readonly [string, string, string] = [
-  '#A5B4FC',
-  '#6366F1',
-  '#4338CA',
+const SPLIT_ACCENT = '#C084FC';
+const SPLIT_CTA_TEXT = PlutoTheme.colors.textOnGreen;
+
+type PaymentMethod = 'UPI' | 'Debit card' | 'Credit card' | 'Cash';
+const PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'UPI',
+  'Debit card',
+  'Credit card',
+  'Cash',
 ];
-
-const DATE_PRESETS = [
-  { label: 'Today, 04 Dec', value: '04 Dec 2026' },
-  { label: 'Yesterday, 03 Dec', value: '03 Dec 2026' },
-  { label: '02 Dec 2026', value: '02 Dec 2026' },
-  { label: '01 Dec 2026', value: '01 Dec 2026' },
-  { label: '30 Nov 2026', value: '30 Nov 2026' },
-] as const;
-
-type SplitMethod = 'equally' | 'custom';
-
-interface ParticipantRow {
-  id: string;
-  name: string;
-  initial: string;
-  locked?: boolean;
-}
-
-function roundAmount(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function sanitizeDecimalInput(text: string): string {
-  const cleaned = text.replace(/[^0-9.]/g, '');
-  const dotIdx = cleaned.indexOf('.');
-  if (dotIdx === -1) return cleaned;
-  const whole = cleaned.slice(0, dotIdx);
-  const frac = cleaned.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
-  return `${whole}.${frac}`;
-}
 
 function computeEqualShares(
   total: number,
@@ -101,1539 +89,1377 @@ function computeEqualShares(
   return result;
 }
 
+const ContactRow = memo(function ContactRow({
+  contact,
+  selected,
+  onToggle,
+}: {
+  contact: PickedContact;
+  selected: boolean;
+  onToggle: (contact: PickedContact) => void;
+}) {
+  return (
+    <Pressable
+      onPress={() => onToggle(contact)}
+      style={({ pressed }) => [styles.personRow, pressed && styles.pressed]}
+    >
+      <View style={styles.personLeft}>
+        <View style={styles.personAvatar}>
+          <Text style={styles.personAvatarText}>
+            {contact.name.slice(0, 1).toUpperCase()}
+          </Text>
+        </View>
+        <View style={styles.personNameWrap}>
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {contact.name}
+          </Text>
+          {contact.phone ? (
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {contact.phone}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <View
+        style={[
+          styles.checkbox,
+          selected && {
+            backgroundColor: SPLIT_ACCENT,
+            borderColor: SPLIT_ACCENT,
+          },
+        ]}
+      >
+        {selected ? (
+          <Check size={13} color={SPLIT_CTA_TEXT} strokeWidth={2.8} />
+        ) : null}
+      </View>
+    </Pressable>
+  );
+});
+
 export function AddSplitScreen() {
   const params = useLocalSearchParams<{
-    kind?: string;
     friendId?: string;
     groupId?: string;
   }>();
-  const insets = useSafeAreaInsets();
-  const {
-    friends,
-    groups,
-    addFriend,
-    addGroup,
-    submitIndividualSplit,
-    submitGroupSplit,
-  } = useLending();
+
+  const { friends, groups, addFriend, addGroup, submitGroupSplit } =
+    useLending();
   const { accounts, categories, setCategories } = useAccounts();
+  const { cards, addCardSpend } = useCreditCards();
 
-  const splitKind: 'individual' | 'group' =
-    params.kind === 'group' || Boolean(params.groupId) ? 'group' : 'individual';
-
-  const [amountInput, setAmountInput] = useState('');
-  const [noteInput, setNoteInput] = useState('');
-  const [datePresetIndex, setDatePresetIndex] = useState(0);
-  const [splitMethod, setSplitMethod] = useState<SplitMethod>('equally');
-  const [searchQuery, setSearchQuery] = useState('');
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-
-  // Paid by state: 'you' or participant id (friendId or memberId)
-  const [payerMode, setPayerMode] = useState<'you' | 'other'>('you');
-  const [otherPayerId, setOtherPayerId] = useState<string | null>(null);
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
-    null
+  // Multi-step: 'group' (pick existing group or create one from friends) -> 'details'
+  const [step, setStep] = useState<'group' | 'details'>(() =>
+    params.groupId ? 'details' : 'group'
   );
-
-  // Selected group when splitKind === 'group'
   const [selectedGroupId, setSelectedGroupId] = useState<string>(
-    params.groupId || groups[0]?.id || ''
+    params.groupId ?? ''
   );
 
-  // Selected participant IDs (excluding 'you', which is always locked in)
-  const [selectedParticipantIds, setSelectedParticipantIds] = useState<
-    string[]
-  >(() => {
-    if (splitKind === 'group') {
-      const grp =
-        groups.find((g) => g.id === (params.groupId || groups[0]?.id)) ??
-        groups[0];
-      return grp ? grp.memberBalances.map((m) => m.memberId) : [];
-    }
-    if (params.friendId) return [params.friendId];
-    return friends.slice(0, 1).map((f) => f.id);
-  });
-
-  // Custom share amounts keyed by participant id ('you' or friendId/memberId)
-  const [customShares, setCustomShares] = useState<Record<string, string>>({});
-
-  // Attachments (UI chips)
-  const [attachments, setAttachments] = useState<
-    { id: string; label: string }[]
-  >([]);
-
-  // Sheets
-  const [dateSheetOpen, setDateSheetOpen] = useState(false);
-  const [payerSheetOpen, setPayerSheetOpen] = useState(false);
-  const [payerMemberSheetOpen, setPayerMemberSheetOpen] = useState(false);
-  const [groupSheetOpen, setGroupSheetOpen] = useState(false);
-  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
-  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-  const [splitCategory, setSplitCategory] = useState<CategoryItem | null>(null);
-  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
-  const [newFriendOpen, setNewFriendOpen] = useState(false);
-  const [newFriendName, setNewFriendName] = useState('');
-  const [newFriendError, setNewFriendError] = useState<string | null>(null);
-
-  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  // Step 1: Group name + existing member circles + device contacts list
+  const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>(() =>
+    params.friendId ? [params.friendId] : []
+  );
+  const [selectedContacts, setSelectedContacts] = useState<PickedContact[]>([]);
+  const [deviceContacts, setDeviceContacts] = useState<PickedContact[]>([]);
+  const [contactsGranted, setContactsGranted] = useState<boolean | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
-  const [newGroupMembers, setNewGroupMembers] = useState('3');
-  const [newGroupError, setNewGroupError] = useState<string | null>(null);
+  const [contactSearch, setContactSearch] = useState('');
+  const deferredContactSearch = useDeferredValue(contactSearch);
+  const [step1Error, setStep1Error] = useState<string | null>(null);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void loadDeviceContacts(true).then(({ granted, contacts }) => {
+      if (!mounted) return;
+      setContactsGranted(granted);
+      setDeviceContacts(contacts);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const { friendByContactId, friendByPhone } = useMemo(() => {
+    const byId = new Map<string, string>();
+    const byPhone = new Map<string, string>();
+    for (const f of friends) {
+      if (f.contactId) byId.set(f.contactId, f.id);
+      const norm = f.phone?.replace(/\D/g, '') ?? '';
+      if (norm.length >= 7) byPhone.set(norm, f.id);
+    }
+    return { friendByContactId: byId, friendByPhone: byPhone };
+  }, [friends]);
+
+  const selectedFriendSet = useMemo(
+    () => new Set(selectedFriendIds),
+    [selectedFriendIds]
+  );
+
+  const selectedContactSet = useMemo(
+    () => new Set(selectedContacts.map((c) => c.contactId)),
+    [selectedContacts]
+  );
+
+  const filteredContacts = useMemo(() => {
+    const q = deferredContactSearch.trim().toLowerCase();
+    if (!q) return deviceContacts;
+    return deviceContacts.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.phone?.toLowerCase().includes(q) ?? false)
+    );
+  }, [deviceContacts, deferredContactSearch]);
+
+  // Step 2: Expense & split details
+  const expenseCategories = useMemo(
+    () => categories.filter((c) => c.type === 'Expense'),
+    [categories]
+  );
+  const [selectedCategory, setSelectedCategory] = useState<CategoryItem | null>(
+    () => expenseCategories[0] ?? categories[0] ?? null
+  );
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+
+  const [amountText, setAmountText] = useState('');
+  const [note, setNote] = useState('');
+  const [date, setDate] = useState<Date>(() => getTodayDate());
+  const [paidBy, setPaidBy] = useState<string>('you');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [accountId, setAccountId] = useState<string | null>(
+    () => accounts.find((a) => a.isPrimary)?.id ?? accounts[0]?.id ?? null
+  );
+  const [cardId, setCardId] = useState<string | null>(
+    () => cards[0]?.id ?? null
+  );
+  const [excludedMemberIds, setExcludedMemberIds] = useState<string[]>([]);
+  const [step2Error, setStep2Error] = useState<string | null>(null);
 
   const activeGroup = useMemo(
-    () =>
-      groups.find((g) => g.id === selectedGroupId) ?? groups[0] ?? null,
+    () => groups.find((g) => g.id === selectedGroupId) ?? null,
     [groups, selectedGroupId]
   );
 
-  // Sync selected members when switching groups
-  useEffect(() => {
-    if (splitKind === 'group' && activeGroup) {
-      setSelectedParticipantIds(
-        activeGroup.memberBalances.map((m) => m.memberId)
-      );
-      setOtherPayerId(activeGroup.memberBalances[0]?.memberId ?? null);
-    }
-  }, [splitKind, activeGroup]);
+  const activeCategory =
+    selectedCategory ?? expenseCategories[0] ?? categories[0] ?? null;
+  const catColor = activeCategory
+    ? (activeCategory.color ?? getCategoryAccentColor(activeCategory.type))
+    : SPLIT_ACCENT;
 
-  const participants: ParticipantRow[] = useMemo(() => {
-    const base: ParticipantRow[] = [{ id: 'you', name: 'You', initial: 'Y', locked: true }];
-    if (splitKind === 'group' && activeGroup) {
-      for (const m of activeGroup.memberBalances) {
-        base.push({
-          id: m.memberId,
-          name: m.name,
-          initial: makeInitials(m.name).slice(0, 1),
-        });
-      }
-      return base;
-    }
-    for (const f of friends) {
-      base.push({
-        id: f.id,
-        name: f.name,
-        initial: makeInitials(f.name).slice(0, 1),
-      });
-    }
-    return base;
-  }, [splitKind, activeGroup, friends]);
+  const groupMembers = useMemo(() => {
+    if (!activeGroup) return [];
+    return activeGroup.memberBalances.map((m) => ({
+      id: m.memberId,
+      name: m.name,
+    }));
+  }, [activeGroup]);
 
-  const visibleParticipants = useMemo(() => {
-    const q = deferredSearchQuery.trim().toLowerCase();
-    if (!q) return participants;
-    return participants.filter(
-      (p) => p.locked || p.name.toLowerCase().includes(q)
-    );
-  }, [participants, deferredSearchQuery]);
+  const paidByOptions = useMemo<DropdownItem<string>[]>(() => {
+    return [
+      { value: 'you', label: 'You' },
+      ...groupMembers.map((m) => ({ value: m.id, label: m.name })),
+    ];
+  }, [groupMembers]);
 
-  const allSelectedIds = useMemo(
-    () => ['you', ...selectedParticipantIds],
-    [selectedParticipantIds]
+  const methodOptions = useMemo<DropdownItem<PaymentMethod>[]>(
+    () => PAYMENT_METHODS.map((m) => ({ value: m, label: m })),
+    []
   );
 
-  // Keep otherPayerId valid whenever selectedParticipantIds changes
-  useEffect(() => {
-    if (selectedParticipantIds.length === 0) {
-      setOtherPayerId(null);
-      return;
-    }
-    if (!otherPayerId || !selectedParticipantIds.includes(otherPayerId)) {
-      setOtherPayerId(selectedParticipantIds[0]);
-    }
-  }, [selectedParticipantIds, otherPayerId]);
-
-  const totalAmount = useMemo(() => {
-    const cleaned = amountInput.replace(/[^0-9.]/g, '');
-    const num = Number.parseFloat(cleaned);
-    return Number.isFinite(num) ? roundAmount(num) : 0;
-  }, [amountInput]);
-
-  const equalShareMap = useMemo(
-    () => computeEqualShares(totalAmount, allSelectedIds),
-    [totalAmount, allSelectedIds]
-  );
-
-  const shareByParticipant = useMemo(() => {
-    if (splitMethod === 'equally') return equalShareMap;
-    const map: Record<string, number> = {};
-    for (const id of allSelectedIds) {
-      const parsed = Number.parseFloat(
-        (customShares[id] ?? '').replace(/[^0-9.]/g, '')
-      );
-      map[id] = Number.isFinite(parsed) ? roundAmount(parsed) : 0;
-    }
-    return map;
-  }, [splitMethod, equalShareMap, allSelectedIds, customShares]);
-
-  const customAllocatedSum = useMemo(
+  const accountOptions = useMemo<DropdownItem<string>[]>(
     () =>
-      allSelectedIds.reduce(
-        (sum, id) => sum + (shareByParticipant[id] ?? 0),
-        0
-      ),
-    [allSelectedIds, shareByParticipant]
+      accounts.map((a) => ({
+        value: a.id,
+        label: a.name,
+        sublabel: formatINR(a.balance),
+      })),
+    [accounts]
   );
 
-  const customDiff = roundAmount(totalAmount - customAllocatedSum);
-  const hasOtherParticipant = selectedParticipantIds.length > 0;
-  const canSave =
-    totalAmount > 0 &&
-    hasOtherParticipant &&
-    (splitKind === 'individual' || Boolean(activeGroup)) &&
-    (splitMethod === 'equally' || customDiff === 0);
+  const cardOptions = useMemo<DropdownItem<string>[]>(
+    () =>
+      cards.map((c) => ({
+        value: c.id,
+        label: c.name,
+        sublabel: `Due ${formatINR(c.outstanding)}`,
+      })),
+    [cards]
+  );
 
-  const isSingleFriendMode =
-    splitKind === 'individual' && payerMode === 'other';
+  const allPeople = useMemo(
+    () => [{ id: 'you', name: 'You' }, ...groupMembers],
+    [groupMembers]
+  );
 
-  const resolvedOtherPayer = useMemo(() => {
-    if (!otherPayerId) return null;
-    return participants.find((p) => p.id === otherPayerId) ?? null;
-  }, [participants, otherPayerId]);
+  const involvedIds = useMemo(
+    () =>
+      allPeople
+        .map((p) => p.id)
+        .filter((id) => !excludedMemberIds.includes(id)),
+    [allPeople, excludedMemberIds]
+  );
 
-  const handleSelectPayerMode = (nextMode: 'you' | 'other') => {
+  const totalAmount = parseAmountNumber(amountText);
+  const sharesById = useMemo(
+    () => computeEqualShares(totalAmount, involvedIds),
+    [totalAmount, involvedIds]
+  );
+
+  const handleClose = () => {
     void Haptics.selectionAsync();
-    setPayerMode(nextMode);
-    setPayerSheetOpen(false);
-    if (nextMode === 'other' && splitKind === 'individual') {
-      setSelectedParticipantIds((prev) => {
-        if (prev.length > 0) return [prev[0]];
-        return friends[0] ? [friends[0].id] : [];
-      });
-    }
-  };
-
-  const toggleParticipant = (id: string) => {
-    void Haptics.selectionAsync();
-    if (isSingleFriendMode) {
-      setSelectedParticipantIds([id]);
-      return;
-    }
-    setSelectedParticipantIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const handleMethodChange = (nextMethod: SplitMethod) => {
-    if (nextMethod === splitMethod) return;
-    void Haptics.selectionAsync();
-    if (nextMethod === 'custom') {
-      const seeded: Record<string, string> = {};
-      for (const id of allSelectedIds) {
-        seeded[id] = String(equalShareMap[id] ?? 0);
-      }
-      setCustomShares(seeded);
-    }
-    setSplitMethod(nextMethod);
-  };
-
-  const handleEditShare = (id: string, text: string) => {
-    const cleaned = sanitizeDecimalInput(text);
-    if (splitMethod !== 'custom') {
-      const seeded: Record<string, string> = {};
-      for (const pid of allSelectedIds) {
-        seeded[pid] = pid === id ? cleaned : String(equalShareMap[pid] ?? 0);
-      }
-      setCustomShares(seeded);
-      setSplitMethod('custom');
-    } else {
-      setCustomShares((prev) => ({ ...prev, [id]: cleaned }));
-    }
-  };
-
-  const handleCreateFriend = async () => {
-    const trimmed = newFriendName.trim();
-    if (!trimmed) {
-      setNewFriendError('Enter friend name');
-      return;
-    }
-    const created = await addFriend(trimmed);
-    setSelectedParticipantIds((prev) =>
-      isSingleFriendMode ? [created.id] : [created.id, ...prev]
-    );
-    setNewFriendName('');
-    setNewFriendError(null);
-    setNewFriendOpen(false);
-  };
-
-  const handleCreateGroup = async () => {
-    const trimmed = newGroupName.trim();
-    if (!trimmed) {
-      setNewGroupError('Enter group name');
-      return;
-    }
-    const count = Math.max(2, Number.parseInt(newGroupMembers, 10) || 2);
-    const created = await addGroup(trimmed, count);
-    setSelectedGroupId(created.id);
-    setNewGroupName('');
-    setNewGroupMembers('3');
-    setNewGroupError(null);
-    setNewGroupOpen(false);
-    setGroupSheetOpen(false);
-  };
-
-  const handleSave = () => {
-    if (!canSave) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-    const title = noteInput.trim() || 'Expense split';
-    const dateValue = DATE_PRESETS[datePresetIndex].value;
-    const paidBy =
-      payerMode === 'you' ? 'you' : otherPayerId ?? selectedParticipantIds[0];
-    const yourShare = shareByParticipant['you'] ?? 0;
-
-    if (splitKind === 'group' && activeGroup) {
-      submitGroupSplit({
-        groupId: activeGroup.id,
-        totalAmount: roundAmount(totalAmount),
-        title,
-        dateLabel: dateValue,
-        paidBy,
-        yourShare,
-        memberShares: selectedParticipantIds.map((memberId) => {
-          const member = activeGroup.memberBalances.find(
-            (m) => m.memberId === memberId
-          );
-          return {
-            memberId,
-            name: member?.name ?? 'Member',
-            amount: shareByParticipant[memberId] ?? 0,
-          };
-        }),
-        accountId: payerMode === 'you' ? selectedAccountId ?? undefined : undefined,
-        note: noteInput.trim() || undefined,
-        category: splitCategory ?? undefined,
-      });
-    } else {
-      submitIndividualSplit({
-        totalAmount: roundAmount(totalAmount),
-        title,
-        dateLabel: dateValue,
-        paidBy,
-        yourShare,
-        friendShares: selectedParticipantIds.map((friendId) => ({
-          friendId,
-          amount: shareByParticipant[friendId] ?? 0,
-        })),
-        accountId: payerMode === 'you' ? selectedAccountId ?? undefined : undefined,
-        note: noteInput.trim() || undefined,
-        category: splitCategory ?? undefined,
-      });
-    }
-
     router.back();
   };
 
-  const selectedAccount = useMemo(
-    () => accounts.find((a) => a.id === selectedAccountId) ?? null,
-    [accounts, selectedAccountId]
+  const toggleFriend = useCallback((friendId: string) => {
+    void Haptics.selectionAsync();
+    setStep1Error(null);
+    setSelectedFriendIds((prev) =>
+      prev.includes(friendId)
+        ? prev.filter((id) => id !== friendId)
+        : [...prev, friendId]
+    );
+  }, []);
+
+  const toggleContact = useCallback(
+    (contact: PickedContact) => {
+      void Haptics.selectionAsync();
+      setStep1Error(null);
+      const normPhone = contact.phone?.replace(/\D/g, '') ?? '';
+      const matchedFriendId =
+        friendByContactId.get(contact.contactId) ??
+        (normPhone.length >= 7 ? friendByPhone.get(normPhone) : undefined);
+
+      if (matchedFriendId) {
+        toggleFriend(matchedFriendId);
+        return;
+      }
+      setSelectedContacts((prev) =>
+        prev.some((c) => c.contactId === contact.contactId)
+          ? prev.filter((c) => c.contactId !== contact.contactId)
+          : [...prev, contact]
+      );
+    },
+    [friendByContactId, friendByPhone, toggleFriend]
   );
 
+  const renderContactItem = useCallback(
+    ({ item }: { item: PickedContact }) => {
+      const normPhone = item.phone?.replace(/\D/g, '') ?? '';
+      const matchedFriendId =
+        friendByContactId.get(item.contactId) ??
+        (normPhone.length >= 7 ? friendByPhone.get(normPhone) : undefined);
+      const selected = matchedFriendId
+        ? selectedFriendSet.has(matchedFriendId)
+        : selectedContactSet.has(item.contactId);
+      return (
+        <ContactRow
+          contact={item}
+          selected={selected}
+          onToggle={toggleContact}
+        />
+      );
+    },
+    [
+      friendByContactId,
+      friendByPhone,
+      selectedFriendSet,
+      selectedContactSet,
+      toggleContact,
+    ]
+  );
+
+  const handleRequestContacts = async () => {
+    const { granted, contacts } = await loadDeviceContacts(true);
+    setContactsGranted(granted);
+    setDeviceContacts(contacts);
+  };
+
+  const totalSelectedCount = selectedFriendIds.length + selectedContacts.length;
+
+  const handleCreateGroupAndContinue = async () => {
+    if (totalSelectedCount === 0) {
+      setStep1Error('Select at least one person to split with.');
+      return;
+    }
+
+    setCreatingGroup(true);
+    try {
+      const resolvedIds = [...selectedFriendIds];
+      const resolvedNames: string[] = friends
+        .filter((f) => selectedFriendIds.includes(f.id))
+        .map((f) => f.name);
+
+      for (const c of selectedContacts) {
+        const created = await addFriend(c.name, {
+          contactId: c.contactId,
+          phone: c.phone,
+        });
+        if (!resolvedIds.includes(created.id)) {
+          resolvedIds.push(created.id);
+          resolvedNames.push(created.name);
+        }
+      }
+
+      const defaultName =
+        resolvedNames.length === 1
+          ? `You & ${resolvedNames[0]}`
+          : resolvedNames.map((n) => n.split(' ')[0]).join(', ');
+      const finalName = newGroupName.trim() || defaultName;
+
+      const created = await addGroup(
+        finalName,
+        resolvedIds.length + 1,
+        resolvedIds
+      );
+      setSelectedGroupId(created.id);
+      setPaidBy('you');
+      setExcludedMemberIds([]);
+      setStep2Error(null);
+      setStep('details');
+      void Haptics.selectionAsync();
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
+
+  const toggleInvolvedPerson = (id: string) => {
+    void Haptics.selectionAsync();
+    setStep2Error(null);
+    setExcludedMemberIds((prev) => {
+      const currentlyExcluded = prev.includes(id);
+      if (currentlyExcluded) {
+        return prev.filter((x) => x !== id);
+      }
+      if (involvedIds.length <= 1) {
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleSubmitSplit = () => {
+    if (!activeGroup) {
+      setStep2Error('Select a group first.');
+      return;
+    }
+    if (totalAmount <= 0) {
+      setStep2Error('Enter an amount greater than ₹0.');
+      return;
+    }
+    if (involvedIds.length === 0) {
+      setStep2Error('Select at least one person in the split.');
+      return;
+    }
+
+    const youPaid = paidBy === 'you';
+    const useCard = youPaid && paymentMethod === 'Credit card';
+    if (youPaid) {
+      if (useCard && !cardId) {
+        setStep2Error('Select a credit card or switch payment method.');
+        return;
+      }
+      if (!useCard && paymentMethod !== 'Cash' && !accountId) {
+        setStep2Error('Select a bank account.');
+        return;
+      }
+    }
+
+    const cleanNote = note.trim() || undefined;
+    const title =
+      cleanNote?.split('\n')[0] || activeCategory?.name || 'Group Expense';
+
+    const yourShare = sharesById['you'] ?? 0;
+    const memberShares = groupMembers.map((m) => ({
+      memberId: m.id,
+      name: m.name,
+      amount: sharesById[m.id] ?? 0,
+    }));
+
+    if (useCard && cardId) {
+      addCardSpend(cardId, totalAmount);
+    }
+
+    submitGroupSplit({
+      groupId: activeGroup.id,
+      totalAmount,
+      title,
+      dateLabel: formatCalendarDate(date),
+      paidBy,
+      yourShare,
+      memberShares,
+      accountId:
+        youPaid && !useCard && paymentMethod !== 'Cash'
+          ? (accountId ?? undefined)
+          : undefined,
+      paymentMode: youPaid ? paymentMethod : undefined,
+      note: cleanNote,
+      category: activeCategory ?? undefined,
+    });
+
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    router.back();
+  };
+
+  const isCreditCardMethod = paymentMethod === 'Credit card';
+
   return (
-    <ScreenContainer>
+    <SafeAreaView edges={['top']} style={styles.root}>
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          {step === 'details' && !params.groupId ? (
+            <Pressable
+              onPress={() => setStep('group')}
+              accessibilityRole="button"
+              accessibilityLabel="Back to group selection"
+              style={({ pressed }) => [
+                styles.backBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <ChevronLeft size={20} color="#F2F2F2" strokeWidth={2} />
+            </Pressable>
+          ) : null}
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {step === 'group' ? 'New split' : 'Add split'}
+          </Text>
+        </View>
+        <Pressable
+          onPress={handleClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close add split"
+          style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}
+        >
+          <X size={20} color="#F2F2F2" strokeWidth={2} />
+        </Pressable>
+      </View>
+
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.header}>
-          <Pressable
-            onPress={() => router.back()}
-            hitSlop={12}
-            style={styles.closeBtn}
-            accessibilityLabel="Close Add split"
-          >
-            <X
-              size={20}
-              color={PlutoTheme.colors.textPrimary}
-              strokeWidth={1.75}
-            />
-          </Pressable>
-          <Text style={styles.headerTitle}>
-            {splitKind === 'group' ? 'Add group split' : 'Add split'}
-          </Text>
-        </View>
+        {step === 'group' ? (
+          <View style={styles.flex}>
+            <FlatList
+              style={styles.flex}
+              data={contactsGranted === false ? [] : filteredContacts}
+              keyExtractor={(item) => item.contactId}
+              renderItem={renderContactItem}
+              getItemLayout={(_, index) => ({
+                length: 52,
+                offset: 52 * index,
+                index,
+              })}
+              initialNumToRender={18}
+              maxToRenderPerBatch={18}
+              windowSize={7}
+              removeClippedSubviews
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollContent}
+              ListHeaderComponent={
+                <View>
+                  <View style={styles.errorWrap}>
+                    <ErrorBanner message={step1Error} />
+                  </View>
 
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: 112 + insets.bottom },
-          ]}
-        >
-          {/* Section 1: Hero Amount + Note (matches transaction input style) */}
-          <View style={styles.heroSection}>
-            <View style={styles.heroAmountRow}>
-              <TextInput
-                value={amountInput}
-                onChangeText={(text) =>
-                  setAmountInput(sanitizeDecimalInput(text))
-                }
-                placeholder="0"
-                placeholderTextColor="rgba(255, 255, 255, 0.22)"
-                keyboardType="decimal-pad"
-                autoFocus
-                style={styles.heroAmountInput}
-                accessibilityLabel="Total split amount"
-              />
-              <Text style={styles.heroCurrency}>INR</Text>
-            </View>
+                  {/* 1. Group Name at top */}
+                  <View style={styles.sectionBlock}>
+                    <View style={styles.inputRow}>
+                      <View style={styles.inputRowLeft}>
+                        <Users size={18} color="#8A8A8F" strokeWidth={1.75} />
+                        <TextInput
+                          value={newGroupName}
+                          onChangeText={(t) => {
+                            setNewGroupName(t);
+                            if (step1Error) setStep1Error(null);
+                          }}
+                          placeholder="Group name (optional for 2 people)"
+                          placeholderTextColor="#6B6B70"
+                          maxLength={32}
+                          selectionColor={SPLIT_ACCENT}
+                          style={styles.textInput}
+                        />
+                      </View>
+                    </View>
+                  </View>
 
-            <TextInput
-              value={noteInput}
-              onChangeText={setNoteInput}
-              placeholder="What was this for?"
-              placeholderTextColor={PlutoTheme.colors.textSecondary}
-              style={styles.noteInput}
-              returnKeyType="done"
-              accessibilityLabel="Split description"
-            />
-          </View>
-
-          {/* Section 2: Date & Who Paid */}
-          <View style={styles.detailsSection}>
-            {splitKind === 'group' ? (
-              <Pressable
-                onPress={() => setGroupSheetOpen(true)}
-                style={({ pressed }) => [
-                  styles.detailRow,
-                  styles.detailRowBorderBottom,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.detailLabel}>GROUP</Text>
-                <View style={styles.detailRight}>
-                  <Text style={styles.detailValue}>
-                    {activeGroup ? activeGroup.name : 'Select group'}
-                  </Text>
-                  <ChevronDown
-                    size={16}
-                    color={PlutoTheme.colors.textSecondary}
-                    strokeWidth={1.75}
-                  />
-                </View>
-              </Pressable>
-            ) : null}
-
-            <Pressable
-              onPress={() => setCategoryModalOpen(true)}
-              style={({ pressed }) => [
-                styles.detailRow,
-                styles.detailRowBorderBottom,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.detailLabel}>CATEGORY</Text>
-              <View style={styles.detailRight}>
-                <Text style={styles.detailValue}>
-                  {splitCategory
-                    ? `${splitCategory.emoji}  ${splitCategory.name}`
-                    : '🤝  Split Bill'}
-                </Text>
-                <ChevronDown
-                  size={16}
-                  color={PlutoTheme.colors.textSecondary}
-                  strokeWidth={1.75}
-                />
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setDateSheetOpen(true)}
-              style={({ pressed }) => [
-                styles.detailRow,
-                styles.detailRowBorderBottom,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.detailLabel}>DATE</Text>
-              <Text style={styles.detailValue}>
-                {DATE_PRESETS[datePresetIndex].label}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setPayerSheetOpen(true)}
-              style={({ pressed }) => [
-                styles.detailRow,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.detailLabel}>PAID BY</Text>
-              <View style={styles.detailRight}>
-                <Text style={styles.detailValue}>
-                  {payerMode === 'you'
-                    ? 'Me (They owe me)'
-                    : 'Not me (I owe)'}
-                </Text>
-                <ChevronDown
-                  size={16}
-                  color={PlutoTheme.colors.textSecondary}
-                  strokeWidth={1.75}
-                />
-              </View>
-            </Pressable>
-
-            {splitKind === 'group' && payerMode === 'other' ? (
-              <Pressable
-                onPress={() => setPayerMemberSheetOpen(true)}
-                style={({ pressed }) => [
-                  styles.detailRow,
-                  styles.detailRowBorderTop,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.detailLabel}>WHO PAID</Text>
-                <View style={styles.detailRight}>
-                  <Text style={styles.detailValue}>
-                    {resolvedOtherPayer?.name ?? 'Select member'}
-                  </Text>
-                  <ChevronDown
-                    size={16}
-                    color={PlutoTheme.colors.textSecondary}
-                    strokeWidth={1.75}
-                  />
-                </View>
-              </Pressable>
-            ) : null}
-
-            {payerMode === 'you' ? (
-              <Pressable
-                onPress={() => setAccountSheetOpen(true)}
-                style={({ pressed }) => [
-                  styles.detailRow,
-                  styles.detailRowBorderTop,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.detailLabel}>ACCOUNT</Text>
-                <View style={styles.detailRight}>
-                  <Text style={styles.detailValueMuted}>
-                    {selectedAccount ? selectedAccount.name : 'Optional · None'}
-                  </Text>
-                  <ChevronDown
-                    size={16}
-                    color={PlutoTheme.colors.textSecondary}
-                    strokeWidth={1.75}
-                  />
-                </View>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {/* Section 3: Split with (Frosted Glass Card) */}
-          <GlassCard
-            style={styles.splitCard}
-            contentStyle={styles.splitCardContent}
-          >
-            <View style={styles.splitCardHeader}>
-              <View style={styles.splitHeaderLeft}>
-                <Text style={styles.detailLabel}>SPLIT WITH</Text>
-                <Text style={styles.selectedCountText}>
-                  {isSingleFriendMode
-                    ? '1 friend only'
-                    : `${allSelectedIds.length} selected`}
-                </Text>
-              </View>
-
-              <View style={styles.methodTabs}>
-                <Pressable
-                  onPress={() => handleMethodChange('equally')}
-                  style={[
-                    styles.methodTab,
-                    splitMethod === 'equally' && styles.methodTabActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.methodTabText,
-                      splitMethod === 'equally' && styles.methodTabTextActive,
-                    ]}
-                  >
-                    Equally
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => handleMethodChange('custom')}
-                  style={[
-                    styles.methodTab,
-                    splitMethod === 'custom' && styles.methodTabActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.methodTabText,
-                      splitMethod === 'custom' && styles.methodTabTextActive,
-                    ]}
-                  >
-                    Custom
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Search field */}
-            <View style={styles.searchRow}>
-              <Search
-                size={15}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder={
-                  splitKind === 'group' ? 'Search members' : 'Search friends'
-                }
-                placeholderTextColor={PlutoTheme.colors.textSecondary}
-                style={styles.searchInput}
-              />
-            </View>
-
-            {/* Participants Checklist */}
-            <View>
-              {visibleParticipants.map((person, idx) => {
-                const isSelected =
-                  Boolean(person.locked) ||
-                  selectedParticipantIds.includes(person.id);
-                const displayAmount =
-                  splitMethod === 'custom'
-                    ? customShares[person.id] ?? ''
-                    : String(equalShareMap[person.id] ?? 0);
-
-                return (
-                  <View key={person.id}>
-                    <View style={styles.participantRow}>
-                      <Pressable
-                        onPress={() => {
-                          if (!person.locked) toggleParticipant(person.id);
-                        }}
-                        disabled={person.locked}
-                        style={styles.participantLeft}
+                  {/* 2. Horizontal scroll of circles for existing people */}
+                  {friends.length > 0 ? (
+                    <View style={styles.sectionBlock}>
+                      <Text style={styles.sectionLabel}>EXISTING PEOPLE</Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.circleScroll}
                       >
+                        {friends.map((friend) => {
+                          const selected = selectedFriendSet.has(friend.id);
+                          return (
+                            <Pressable
+                              key={friend.id}
+                              onPress={() => toggleFriend(friend.id)}
+                              style={({ pressed }) => [
+                                styles.circleItem,
+                                pressed && styles.pressed,
+                              ]}
+                            >
+                              <View
+                                style={[
+                                  styles.circleAvatar,
+                                  selected && styles.circleAvatarSelected,
+                                ]}
+                              >
+                                <Text style={styles.circleAvatarText}>
+                                  {friend.name.slice(0, 1).toUpperCase()}
+                                </Text>
+                                {selected ? (
+                                  <View style={styles.circleCheckBadge}>
+                                    <Check
+                                      size={10}
+                                      color={SPLIT_CTA_TEXT}
+                                      strokeWidth={3}
+                                    />
+                                  </View>
+                                ) : null}
+                              </View>
+                              <Text
+                                style={[
+                                  styles.circleName,
+                                  selected && styles.circleNameSelected,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {friend.name.split(' ')[0]}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  ) : null}
+
+                  {/* 3. Contacts search bar */}
+                  <View style={styles.contactsHeaderBlock}>
+                    <Text style={styles.sectionLabel}>CONTACTS</Text>
+
+                    <View style={styles.searchBar}>
+                      <Search size={16} color="#8A8A8F" strokeWidth={1.8} />
+                      <TextInput
+                        value={contactSearch}
+                        onChangeText={setContactSearch}
+                        placeholder="Search contacts..."
+                        placeholderTextColor="#6B6B70"
+                        selectionColor={SPLIT_ACCENT}
+                        style={styles.searchInput}
+                      />
+                      {contactSearch ? (
+                        <Pressable
+                          onPress={() => setContactSearch('')}
+                          hitSlop={8}
+                        >
+                          <X size={15} color="#8A8A8F" strokeWidth={1.8} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+                </View>
+              }
+              ListEmptyComponent={
+                contactsGranted === false ? (
+                  <Pressable
+                    onPress={handleRequestContacts}
+                    style={({ pressed }) => [
+                      styles.permissionBanner,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.permissionText}>
+                      Allow contacts access to pick friends
+                    </Text>
+                  </Pressable>
+                ) : contactsGranted ? (
+                  <Text style={styles.emptyText}>
+                    {contactSearch.trim()
+                      ? 'No matching contacts.'
+                      : 'No contacts found on this device.'}
+                  </Text>
+                ) : undefined
+              }
+            />
+
+            <CompactGlossyFooter
+              label={
+                creatingGroup
+                  ? 'Creating...'
+                  : totalSelectedCount > 0
+                    ? `Continue (${totalSelectedCount + 1} people)`
+                    : 'Continue'
+              }
+              onPress={handleCreateGroupAndContinue}
+              accentColor={SPLIT_ACCENT}
+              textColor={SPLIT_CTA_TEXT}
+              disabled={creatingGroup}
+            />
+          </View>
+        ) : (
+          <View style={styles.flex}>
+            <ScrollView
+              style={styles.flex}
+              contentContainerStyle={styles.scrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Selected Group Pill */}
+              {activeGroup ? (
+                <View style={styles.groupStrip}>
+                  <View style={styles.groupStripLeft}>
+                    <Users size={15} color={SPLIT_ACCENT} strokeWidth={2} />
+                    <Text style={styles.groupStripName} numberOfLines={1}>
+                      {activeGroup.name}
+                    </Text>
+                    <Text style={styles.groupStripMeta}>
+                      · {allPeople.length} people
+                    </Text>
+                  </View>
+                  {!params.groupId ? (
+                    <Pressable
+                      onPress={() => setStep('group')}
+                      style={({ pressed }) => [pressed && styles.pressed]}
+                    >
+                      <Text style={styles.changeGroupText}>Change</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {/* Hero Amount Row: Category Square + Large ₹ Input */}
+              <View style={styles.amountRow}>
+                <Pressable
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    setCategoryModalOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    activeCategory
+                      ? `Category: ${activeCategory.name}. Tap to change.`
+                      : 'Pick category'
+                  }
+                  style={({ pressed }) => [pressed && styles.pressed]}
+                >
+                  <GlossDarkBox borderRadius={20} style={styles.catSquareBtn}>
+                    {activeCategory ? (
+                      <CategoryIcon
+                        categoryId={activeCategory.id}
+                        name={activeCategory.icon}
+                        emoji={activeCategory.emoji}
+                        size={34}
+                        color={catColor}
+                      />
+                    ) : (
+                      <Plus size={28} color={SPLIT_ACCENT} strokeWidth={1.8} />
+                    )}
+                  </GlossDarkBox>
+                </Pressable>
+
+                <View style={styles.amountInputWrap}>
+                  <TextInput
+                    value={amountText ? `₹${amountText}` : ''}
+                    onChangeText={(t) => {
+                      setAmountText(sanitizeAmountText(t));
+                      if (step2Error) setStep2Error(null);
+                    }}
+                    placeholder="₹0"
+                    placeholderTextColor="#6B6B70"
+                    keyboardType="decimal-pad"
+                    accessibilityLabel="Split amount"
+                    selectionColor={SPLIT_ACCENT}
+                    style={styles.amountInput}
+                  />
+                </View>
+              </View>
+
+              {/* Note right below amount */}
+              <View style={styles.noteRow}>
+                <Pencil size={17} color="#8A8A8F" strokeWidth={1.75} />
+                <TextInput
+                  value={note}
+                  onChangeText={setNote}
+                  placeholder="Add note to describe expense"
+                  placeholderTextColor="#6B6B70"
+                  maxLength={120}
+                  selectionColor={SPLIT_ACCENT}
+                  style={styles.noteInput}
+                />
+              </View>
+
+              <View style={styles.errorWrap}>
+                <ErrorBanner message={step2Error} />
+              </View>
+
+              {/* Date Row */}
+              <View style={styles.dateSection}>
+                <Text style={styles.sectionLabel}>DATE</Text>
+                <VerticalDateRoller
+                  value={date}
+                  onChange={setDate}
+                  accentColor={SPLIT_ACCENT}
+                />
+              </View>
+
+              {/* Paid By Dropdown */}
+              <View style={styles.inputRows}>
+                <GlossyDropdown
+                  title="Paid By"
+                  rowLabel="Paid by"
+                  options={paidByOptions}
+                  value={paidBy}
+                  onChange={(val) => {
+                    setPaidBy(val);
+                    if (step2Error) setStep2Error(null);
+                  }}
+                  accentColor={SPLIT_ACCENT}
+                  variant="row"
+                  icon={<UserCheck size={18} color="#8A8A8F" strokeWidth={1.75} />}
+                />
+              </View>
+
+              {/* If paid by me: Payment Method + Account / Card */}
+              {paidBy === 'you' ? (
+                <View style={styles.paidViaWrap}>
+                  <Text style={styles.sectionLabel}>PAID VIA</Text>
+                  <View style={styles.dropdownPairRow}>
+                  <GlossyDropdown
+                    title="Payment Method"
+                    options={methodOptions}
+                    value={paymentMethod}
+                    onChange={(m) => {
+                      setPaymentMethod(m);
+                      if (step2Error) setStep2Error(null);
+                    }}
+                    accentColor={SPLIT_ACCENT}
+                    variant="pill"
+                    icon={<Zap size={16} color="#F2F2F2" strokeWidth={1.75} />}
+                  />
+                  <GlossyDropdown
+                    title={isCreditCardMethod ? 'Credit Card' : 'Bank Account'}
+                    options={isCreditCardMethod ? cardOptions : accountOptions}
+                    value={isCreditCardMethod ? cardId : accountId}
+                    placeholder={
+                      isCreditCardMethod ? 'Select Card' : 'Select Account'
+                    }
+                    onChange={(id) => {
+                      if (isCreditCardMethod) setCardId(id);
+                      else setAccountId(id);
+                      if (step2Error) setStep2Error(null);
+                    }}
+                    accentColor={SPLIT_ACCENT}
+                    variant="pill"
+                    addNewLabel={
+                      isCreditCardMethod
+                        ? 'Add credit card'
+                        : 'Add bank account'
+                    }
+                    onAddNew={() =>
+                      router.push(
+                        (isCreditCardMethod
+                          ? '/add?type=credit-card'
+                          : '/add?type=account') as Href
+                      )
+                    }
+                    icon={
+                      isCreditCardMethod ? (
+                        <CreditCard
+                          size={16}
+                          color={SPLIT_ACCENT}
+                          strokeWidth={1.75}
+                        />
+                      ) : (
+                        <Landmark
+                          size={16}
+                          color="#F2F2F2"
+                          strokeWidth={1.75}
+                        />
+                      )
+                    }
+                  />
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Clean Equal Split People List */}
+              <View style={styles.splitPeopleSection}>
+                <View style={styles.splitPeopleHeader}>
+                  <Text style={styles.sectionLabel}>SPLIT EQUALLY BETWEEN</Text>
+                  <Text style={styles.splitCountHint}>
+                    {involvedIds.length} of {allPeople.length}
+                  </Text>
+                </View>
+
+                {allPeople.map((person) => {
+                  const included = involvedIds.includes(person.id);
+                  const share = included ? sharesById[person.id] ?? 0 : 0;
+                  return (
+                    <Pressable
+                      key={person.id}
+                      onPress={() => toggleInvolvedPerson(person.id)}
+                      style={({ pressed }) => [
+                        styles.personRow,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <View style={styles.personLeft}>
                         <View
                           style={[
                             styles.checkbox,
-                            isSingleFriendMode &&
-                              !person.locked &&
-                              styles.radioCircle,
-                            isSelected && styles.checkboxChecked,
-                            person.locked && styles.checkboxLocked,
+                            included && {
+                              backgroundColor: SPLIT_ACCENT,
+                              borderColor: SPLIT_ACCENT,
+                            },
                           ]}
                         >
-                          {isSelected ? (
-                            <>
-                              <Svg
-                                width={20}
-                                height={20}
-                                style={StyleSheet.absoluteFill}
-                              >
-                                <Defs>
-                                  <LinearGradient
-                                    id="checkGrad"
-                                    x1="0"
-                                    y1="0"
-                                    x2="0"
-                                    y2="1"
-                                  >
-                                    <Stop
-                                      offset="0%"
-                                      stopColor={MIDDLE_BUTTON_GRADIENT[0]}
-                                    />
-                                    <Stop
-                                      offset="55%"
-                                      stopColor={MIDDLE_BUTTON_GRADIENT[1]}
-                                    />
-                                    <Stop
-                                      offset="100%"
-                                      stopColor={MIDDLE_BUTTON_GRADIENT[2]}
-                                    />
-                                  </LinearGradient>
-                                </Defs>
-                                <Rect
-                                  width={20}
-                                  height={20}
-                                  rx={
-                                    isSingleFriendMode && !person.locked ? 10 : 5
-                                  }
-                                  fill="url(#checkGrad)"
-                                />
-                              </Svg>
-                              <Check
-                                size={12}
-                                color="#FFFFFF"
-                                strokeWidth={3}
-                              />
-                            </>
+                          {included ? (
+                            <Check
+                              size={13}
+                              color={SPLIT_CTA_TEXT}
+                              strokeWidth={2.8}
+                            />
                           ) : null}
                         </View>
-
-                        <View style={styles.avatar}>
-                          <Text style={styles.avatarText}>{person.initial}</Text>
-                        </View>
-
-                        <Text style={styles.participantName} numberOfLines={1}>
+                        <Text
+                          style={[
+                            styles.rowTitle,
+                            !included && styles.rowTitleMuted,
+                          ]}
+                        >
                           {person.name}
                         </Text>
-                      </Pressable>
-
-                      {isSelected ? (
-                        <View style={styles.shareInputWrap}>
-                          <Text style={styles.shareRupee}>₹</Text>
-                          <TextInput
-                            value={displayAmount}
-                            onChangeText={(txt) =>
-                              handleEditShare(person.id, txt)
-                            }
-                            keyboardType="decimal-pad"
-                            selectTextOnFocus
-                            style={styles.shareInput}
-                            accessibilityLabel={`${person.name} share amount`}
-                          />
-                        </View>
-                      ) : null}
-                    </View>
-                    {idx < visibleParticipants.length - 1 ? <Divider /> : null}
-                  </View>
-                );
-              })}
-            </View>
-
-            {/* Custom split live status */}
-            {splitMethod === 'custom' ? (
-              <View style={styles.customStatusRow}>
-                <Text style={styles.customStatusLabel}>Status</Text>
-                <Text
-                  style={[
-                    styles.customStatusValue,
-                    {
-                      color:
-                        customDiff === 0 && totalAmount > 0
-                          ? PlutoTheme.colors.green
-                          : PlutoTheme.colors.gold,
-                    },
-                  ]}
-                >
-                  {customDiff === 0 && totalAmount > 0
-                    ? 'Fully split'
-                    : customDiff > 0
-                      ? `Remaining ${formatINR(customDiff)}`
-                      : `Over by ${formatINR(Math.abs(customDiff))}`}
-                </Text>
-              </View>
-            ) : null}
-
-            {/* + New friend / group link */}
-            {splitKind === 'individual' ? (
-              <View style={styles.newFriendFooter}>
-                <Pressable
-                  onPress={() => setNewFriendOpen(true)}
-                  style={({ pressed }) => [
-                    styles.newFriendBtn,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Plus
-                    size={16}
-                    color={MIDDLE_BUTTON_GRADIENT[0]}
-                    strokeWidth={2}
-                  />
-                  <Text style={styles.newFriendText}>New friend</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </GlassCard>
-
-          {/* Section 5: Attachment row */}
-          <View style={styles.attachmentSection}>
-            <View style={styles.attachmentRow}>
-              <Pressable
-                onPress={() => setAttachSheetOpen(true)}
-                style={({ pressed }) => [
-                  styles.attachmentTrigger,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Paperclip
-                  size={17}
-                  color={PlutoTheme.colors.textSecondary}
-                  strokeWidth={1.75}
-                />
-                <Text style={styles.attachmentText}>Add attachment</Text>
-              </Pressable>
-
-              <View style={styles.attachmentThumbs}>
-                {attachments.map((att) => (
-                  <View key={att.id} style={styles.thumbBox}>
-                    <FileText
-                      size={15}
-                      color={PlutoTheme.colors.textSecondary}
-                      strokeWidth={1.6}
-                    />
-                    <Pressable
-                      onPress={() =>
-                        setAttachments((prev) =>
-                          prev.filter((item) => item.id !== att.id)
-                        )
-                      }
-                      hitSlop={8}
-                      style={styles.thumbRemove}
-                      accessibilityLabel={`Remove ${att.label}`}
-                    >
-                      <X
-                        size={10}
-                        color={PlutoTheme.colors.textSecondary}
-                        strokeWidth={2.2}
-                      />
+                      </View>
+                      <Text
+                        style={[
+                          styles.shareAmount,
+                          !included && styles.rowTitleMuted,
+                        ]}
+                      >
+                        {included ? formatINR(share) : '—'}
+                      </Text>
                     </Pressable>
-                  </View>
-                ))}
+                  );
+                })}
               </View>
-            </View>
+            </ScrollView>
+
+            <CompactGlossyFooter
+              label="Record Split"
+              onPress={handleSubmitSplit}
+              accentColor={SPLIT_ACCENT}
+              textColor={SPLIT_CTA_TEXT}
+            />
           </View>
-        </ScrollView>
-
-        {/* Pinned Bottom Glass Bar with Middle-Button Gradient CTA */}
-        <View
-          style={[
-            styles.bottomBar,
-            { paddingBottom: Math.max(insets.bottom, 16) },
-          ]}
-        >
-          <BlurView
-            intensity={PlutoTheme.glass.blurIntensity}
-            tint={PlutoTheme.glass.tint}
-            style={StyleSheet.absoluteFill}
-          />
-          <Pressable
-            onPress={handleSave}
-            disabled={!canSave}
-            style={({ pressed }) => [
-              styles.saveBtn,
-              !canSave && styles.saveBtnDisabled,
-              pressed && canSave && styles.pressed,
-            ]}
-          >
-            <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-              <Defs>
-                <LinearGradient id="saveSplitGrad" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0%" stopColor={MIDDLE_BUTTON_GRADIENT[0]} />
-                  <Stop offset="55%" stopColor={MIDDLE_BUTTON_GRADIENT[1]} />
-                  <Stop offset="100%" stopColor={MIDDLE_BUTTON_GRADIENT[2]} />
-                </LinearGradient>
-              </Defs>
-              <Rect width="100%" height="100%" rx={12} fill="url(#saveSplitGrad)" />
-            </Svg>
-            <Text style={styles.saveBtnText}>Save split</Text>
-          </Pressable>
-        </View>
+        )}
       </KeyboardAvoidingView>
-
-      {/* Paid By Dropdown Sheet */}
-      <SimplePickerSheet
-        visible={payerSheetOpen}
-        title="PAID BY"
-        onClose={() => setPayerSheetOpen(false)}
-      >
-        <Pressable
-          onPress={() => handleSelectPayerMode('you')}
-          style={styles.pickerOption}
-        >
-          <Text
-            style={[
-              styles.pickerOptionText,
-              payerMode === 'you' && { color: MIDDLE_BUTTON_GRADIENT[0] },
-            ]}
-          >
-            Me · They owe me (multiple allowed)
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => handleSelectPayerMode('other')}
-          style={styles.pickerOption}
-        >
-          <Text
-            style={[
-              styles.pickerOptionText,
-              payerMode === 'other' && { color: MIDDLE_BUTTON_GRADIENT[0] },
-            ]}
-          >
-            Not me · I owe (choose one friend)
-          </Text>
-        </Pressable>
-      </SimplePickerSheet>
-
-      {/* Group Payer Member Sheet */}
-      <SimplePickerSheet
-        visible={payerMemberSheetOpen}
-        title="WHO PAID"
-        onClose={() => setPayerMemberSheetOpen(false)}
-      >
-        {participants
-          .filter((p) => !p.locked)
-          .map((member) => (
-            <Pressable
-              key={member.id}
-              onPress={() => {
-                setOtherPayerId(member.id);
-                setPayerMemberSheetOpen(false);
-              }}
-              style={styles.pickerOption}
-            >
-              <Text
-                style={[
-                  styles.pickerOptionText,
-                  otherPayerId === member.id && {
-                    color: MIDDLE_BUTTON_GRADIENT[0],
-                  },
-                ]}
-              >
-                {member.name}
-              </Text>
-            </Pressable>
-          ))}
-      </SimplePickerSheet>
-
-      {/* Date Picker Sheet */}
-      <SimplePickerSheet
-        visible={dateSheetOpen}
-        title="SELECT DATE"
-        onClose={() => setDateSheetOpen(false)}
-      >
-        {DATE_PRESETS.map((item, idx) => (
-          <Pressable
-            key={item.value}
-            onPress={() => {
-              setDatePresetIndex(idx);
-              setDateSheetOpen(false);
-            }}
-            style={styles.pickerOption}
-          >
-            <Text
-              style={[
-                styles.pickerOptionText,
-                datePresetIndex === idx && { color: MIDDLE_BUTTON_GRADIENT[0] },
-              ]}
-            >
-              {item.label}
-            </Text>
-          </Pressable>
-        ))}
-      </SimplePickerSheet>
-
-      {/* Group Picker Sheet */}
-      <SimplePickerSheet
-        visible={groupSheetOpen}
-        title="SELECT GROUP"
-        onClose={() => setGroupSheetOpen(false)}
-      >
-        {groups.map((grp) => (
-          <Pressable
-            key={grp.id}
-            onPress={() => {
-              setSelectedGroupId(grp.id);
-              setGroupSheetOpen(false);
-            }}
-            style={styles.pickerOption}
-          >
-            <Text
-              style={[
-                styles.pickerOptionText,
-                selectedGroupId === grp.id && {
-                  color: MIDDLE_BUTTON_GRADIENT[0],
-                },
-              ]}
-            >
-              {grp.name} · {grp.memberCount} members
-            </Text>
-          </Pressable>
-        ))}
-        <Pressable
-          onPress={() => {
-            setGroupSheetOpen(false);
-            setNewGroupOpen(true);
-          }}
-          style={styles.pickerOption}
-        >
-          <Text
-            style={[
-              styles.pickerOptionText,
-              { color: MIDDLE_BUTTON_GRADIENT[0] },
-            ]}
-          >
-            + New group
-          </Text>
-        </Pressable>
-      </SimplePickerSheet>
-
-      {/* Account Picker Sheet */}
-      <SimplePickerSheet
-        visible={accountSheetOpen}
-        title="PAID FROM ACCOUNT"
-        onClose={() => setAccountSheetOpen(false)}
-      >
-        <Pressable
-          onPress={() => {
-            setSelectedAccountId(null);
-            setAccountSheetOpen(false);
-          }}
-          style={styles.pickerOption}
-        >
-          <Text
-            style={[
-              styles.pickerOptionText,
-              !selectedAccountId && { color: MIDDLE_BUTTON_GRADIENT[0] },
-            ]}
-          >
-            None (Ledger only)
-          </Text>
-        </Pressable>
-        {accounts.map((acc) => (
-          <Pressable
-            key={acc.id}
-            onPress={() => {
-              setSelectedAccountId(acc.id);
-              setAccountSheetOpen(false);
-            }}
-            style={styles.pickerOption}
-          >
-            <Text
-              style={[
-                styles.pickerOptionText,
-                selectedAccountId === acc.id && {
-                  color: MIDDLE_BUTTON_GRADIENT[0],
-                },
-              ]}
-            >
-              {acc.name} · {formatINR(acc.balance)}
-            </Text>
-          </Pressable>
-        ))}
-      </SimplePickerSheet>
-
-      {/* Attachment Source Sheet */}
-      <SimplePickerSheet
-        visible={attachSheetOpen}
-        title="ADD ATTACHMENT"
-        onClose={() => setAttachSheetOpen(false)}
-      >
-        {(['Camera', 'Gallery', 'File'] as const).map((src) => (
-          <Pressable
-            key={src}
-            onPress={() => {
-              setAttachments((prev) => [
-                ...prev,
-                { id: `att-${Date.now()}`, label: `${src} receipt` },
-              ]);
-              setAttachSheetOpen(false);
-            }}
-            style={styles.pickerOption}
-          >
-            <Text style={styles.pickerOptionText}>{src}</Text>
-          </Pressable>
-        ))}
-      </SimplePickerSheet>
-
-      {/* New Friend Sheet */}
-      <RuledSheet
-        visible={newFriendOpen}
-        title="New friend"
-        onClose={() => setNewFriendOpen(false)}
-      >
-        <RuledInputRow
-          label="Name"
-          value={newFriendName}
-          onChangeText={(txt) => {
-            setNewFriendName(txt);
-            setNewFriendError(null);
-          }}
-          placeholder="Friend's name"
-        />
-        {newFriendError ? <RuledErrorText message={newFriendError} /> : null}
-        <SheetSaveButton label="Add friend" onPress={handleCreateFriend} />
-      </RuledSheet>
-
-      {/* New Group Sheet */}
-      <RuledSheet
-        visible={newGroupOpen}
-        title="New group"
-        onClose={() => setNewGroupOpen(false)}
-      >
-        <RuledInputRow
-          label="Group name"
-          value={newGroupName}
-          onChangeText={(txt) => {
-            setNewGroupName(txt);
-            setNewGroupError(null);
-          }}
-          placeholder="e.g. Weekend Trip"
-        />
-        <RuledInputRow
-          label="Members"
-          value={newGroupMembers}
-          onChangeText={setNewGroupMembers}
-          keyboardType="number-pad"
-          placeholder="3"
-        />
-        {newGroupError ? <RuledErrorText message={newGroupError} /> : null}
-        <SheetSaveButton label="Create group" onPress={handleCreateGroup} />
-      </RuledSheet>
 
       <CategoryModal
         visible={categoryModalOpen}
         txType="Expense"
         categories={categories}
-        selectedId={splitCategory?.id}
-        onSelect={(cat) => {
-          setSplitCategory(cat);
-          setCategoryModalOpen(false);
-        }}
+        selectedId={activeCategory?.id}
         onChangeCategories={setCategories}
+        onSelect={(cat) => {
+          setSelectedCategory(cat);
+          setCategoryModalOpen(false);
+          setStep2Error(null);
+        }}
         onClose={() => setCategoryModalOpen(false)}
       />
-    </ScreenContainer>
-  );
-}
-
-function SimplePickerSheet({
-  visible,
-  title,
-  onClose,
-  children,
-}: {
-  visible: boolean;
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={styles.scrim}>
-          <TouchableWithoutFeedback>
-            <View
-              style={[
-                styles.pickerSheet,
-                { paddingBottom: Math.max(insets.bottom, 20) },
-              ]}
-            >
-              <BlurView
-                intensity={PlutoTheme.glass.blurIntensity}
-                tint={PlutoTheme.glass.tint}
-                style={StyleSheet.absoluteFill}
-              />
-              <View style={styles.sheetHandle} />
-              <Text style={styles.sheetTitle}>{title}</Text>
-              <View>{children}</View>
-            </View>
-          </TouchableWithoutFeedback>
-        </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#0A0A0B',
+  },
   flex: {
     flex: 1,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: 14,
-    paddingBottom: 10,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#161618',
+    borderWidth: 1,
+    borderColor: '#26262A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    color: '#F2F2F2',
   },
   closeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#161618',
+    borderWidth: 1,
+    borderColor: '#26262A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollContent: {
+    paddingTop: 6,
+    paddingBottom: 24,
+  },
+  errorWrap: {
+    paddingHorizontal: 20,
+  },
+  sectionBlock: {
+    paddingHorizontal: 20,
+    marginBottom: 24,
+  },
+  contactsHeaderBlock: {
+    paddingHorizontal: 20,
+    marginBottom: 6,
+  },
+  sectionLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 1.2,
+    color: '#8E8E93',
+    marginBottom: 10,
+  },
+  cardList: {
+    gap: 8,
+  },
+  groupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: '#232327',
+  },
+  groupRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  smallBadge: {
     width: 36,
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: -6,
   },
-  headerTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 20,
-    lineHeight: 26,
-    letterSpacing: -0.2,
-    color: PlutoTheme.colors.textPrimary,
+  groupRowText: {
+    flex: 1,
+    gap: 2,
   },
-  scrollContent: {
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    gap: 20,
-  },
-  heroSection: {
-    alignItems: 'center',
-    paddingTop: 8,
-    paddingBottom: 4,
-    gap: 8,
-  },
-  heroAmountRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  heroAmountInput: {
-    minWidth: 110,
-    maxWidth: 240,
-    fontFamily: PlutoTheme.typography.fontFamily.bold,
-    fontSize: 52,
-    lineHeight: 58,
-    letterSpacing: -1.4,
-    fontVariant: ['tabular-nums'],
-    color: PlutoTheme.colors.textPrimary,
-    textAlign: 'center',
-    padding: 0,
-  },
-  heroCurrency: {
+  rowTitle: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 14,
-    color: PlutoTheme.colors.textSecondary,
+    fontSize: 15,
+    color: '#F2F2F2',
   },
-  noteInput: {
-    width: '100%',
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 16,
-    lineHeight: 22,
-    color: PlutoTheme.colors.textPrimary,
-    textAlign: 'center',
-    paddingVertical: 4,
+  rowTitleMuted: {
+    color: '#6B6B70',
   },
-  detailsSection: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: PlutoTheme.colors.hairline,
-  },
-  detailRow: {
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  detailRowBorderTop: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: PlutoTheme.colors.hairline,
-  },
-  detailRowBorderBottom: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PlutoTheme.colors.hairline,
-  },
-  detailLabel: {
-    ...PlutoTheme.typography.sectionLabel,
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  detailRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  detailValue: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 14,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  detailValueMuted: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 14,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  splitCard: {
-    borderWidth: 0,
-  },
-  splitCardContent: {
-    gap: 12,
-  },
-  splitCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  splitHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  selectedCountText: {
+  rowSub: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: 12,
-    color: PlutoTheme.colors.textSecondary,
-    fontVariant: ['tabular-nums'],
+    color: '#8E8E93',
   },
-  methodTabs: {
+  inputRow: {
+    height: 54,
     flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F22',
+    marginBottom: 14,
+  },
+  inputRowLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 12,
   },
-  methodTab: {
-    paddingBottom: 3,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+  textInput: {
+    flex: 1,
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 15,
+    color: '#F2F2F2',
   },
-  methodTabActive: {
-    borderBottomColor: '#6366F1',
+  circleScroll: {
+    paddingVertical: 4,
+    gap: 14,
   },
-  methodTabText: {
+  circleItem: {
+    width: 60,
+    alignItems: 'center',
+    gap: 6,
+  },
+  circleAvatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#161618',
+    borderWidth: 1.5,
+    borderColor: '#2A2A2E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  circleAvatarSelected: {
+    borderColor: SPLIT_ACCENT,
+    backgroundColor: 'rgba(192, 132, 252, 0.14)',
+  },
+  circleAvatarText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 17,
+    color: '#F2F2F2',
+  },
+  circleCheckBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: SPLIT_ACCENT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#0A0A0B',
+  },
+  circleName: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 12,
+    color: '#8E8E93',
+    textAlign: 'center',
+  },
+  circleNameSelected: {
+    color: '#F2F2F2',
     fontFamily: PlutoTheme.typography.fontFamily.medium,
+  },
+  permissionBanner: {
+    marginHorizontal: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: '#2A2A2E',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  permissionText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 14,
+    color: SPLIT_ACCENT,
+  },
+  personNameWrap: {
+    gap: 1,
+  },
+  friendList: {
+    marginTop: 4,
+  },
+  personRow: {
+    marginHorizontal: 20,
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F22',
+  },
+  personLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: '#3A3A40',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shareAmount: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 15,
+    fontVariant: ['tabular-nums'],
+    color: '#F2F2F2',
+  },
+  emptyText: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: 13,
-    color: PlutoTheme.colors.textSecondary,
+    color: '#8E8E93',
+    paddingVertical: 12,
   },
-  methodTabTextActive: {
-    color: PlutoTheme.colors.textPrimary,
+  groupStrip: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: '#232327',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  searchRow: {
+  groupStripLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingBottom: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PlutoTheme.colors.hairline,
+    flex: 1,
+  },
+  groupStripName: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 14,
+    color: '#F2F2F2',
+  },
+  groupStripMeta: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 12,
+    color: '#8E8E93',
+  },
+  changeGroupText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 13,
+    color: SPLIT_ACCENT,
+  },
+  amountRow: {
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    marginBottom: 14,
+  },
+  catSquareBtn: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  amountInputWrap: {
+    flex: 1,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  amountInput: {
+    width: '100%',
+    textAlign: 'right',
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 64,
+    lineHeight: 72,
+    letterSpacing: -1.8,
+    fontVariant: ['tabular-nums'],
+    color: '#F2F2F2',
+    paddingVertical: 0,
+  },
+  noteRow: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F22',
+  },
+  noteInput: {
+    flex: 1,
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 15,
+    color: '#F2F2F2',
+  },
+  dateSection: {
+    paddingHorizontal: 20,
+    marginBottom: 14,
+  },
+  inputRows: {
+    marginBottom: 16,
+  },
+  paidViaWrap: {
+    paddingHorizontal: 20,
+    marginBottom: 20,
+  },
+  dropdownPairRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  chipSegmentRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 20,
+    marginBottom: 20,
+  },
+  chipSegment: {
+    flex: 1,
+    height: 44,
+    borderRadius: 9999,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: '#26262A',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  chipSegmentActive: {
+    backgroundColor: SPLIT_ACCENT,
+    borderColor: SPLIT_ACCENT,
+  },
+  chipSegmentText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 14,
+    color: '#A1A1AA',
+  },
+  chipSegmentTextActive: {
+    color: SPLIT_CTA_TEXT,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  newChipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+    backgroundColor: '#161618',
+    borderWidth: 1,
+    borderColor: '#26262A',
+  },
+  newChipBtnText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 12,
+    color: SPLIT_ACCENT,
+  },
+  newGroupCard: {
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: '#121214',
+    borderWidth: 1,
+    borderColor: '#232327',
+    marginBottom: 16,
+  },
+  helperLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 10,
+    letterSpacing: 1,
+    color: '#8E8E93',
+    marginBottom: 8,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 44,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: '#232327',
+    marginBottom: 8,
   },
   searchInput: {
     flex: 1,
     fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: 14,
-    color: PlutoTheme.colors.textPrimary,
-    padding: 0,
+    color: '#F2F2F2',
   },
-  participantRow: {
-    minHeight: 54,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 8,
-  },
-  participantLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minWidth: 0,
-  },
-  checkbox: {
-    width: 20,
-    height: 20,
-    borderRadius: 5,
+  personAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#1A1A1E',
     borderWidth: 1,
-    borderColor: '#2E2E32',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  radioCircle: {
-    borderRadius: 10,
-  },
-  checkboxChecked: {
-    borderWidth: 0,
-  },
-  checkboxLocked: {
-    opacity: 0.78,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#1C1C1E',
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.glassBorder,
+    borderColor: '#2A2A30',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: {
+  personAvatarText: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
     fontSize: 13,
-    color: PlutoTheme.colors.textPrimary,
+    color: '#E4E4E7',
   },
-  participantName: {
-    flex: 1,
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 15,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  shareInputWrap: {
+  peopleChipsWrap: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  shareRupee: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 14,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  shareInput: {
-    width: 78,
-    backgroundColor: PlutoTheme.colors.canvas,
-    borderWidth: 1,
-    borderColor: '#1F1F21',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    textAlign: 'right',
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 14,
-    fontVariant: ['tabular-nums'],
-    color: PlutoTheme.colors.textPrimary,
-  },
-  customStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 4,
-  },
-  customStatusLabel: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 13,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  customStatusValue: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-  },
-  newFriendFooter: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: PlutoTheme.colors.hairline,
-    paddingTop: 10,
-  },
-  newFriendBtn: {
+  personChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    alignSelf: 'flex-start',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 9999,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: '#26262A',
   },
-  newFriendText: {
+  personChipActive: {
+    backgroundColor: SPLIT_ACCENT,
+    borderColor: SPLIT_ACCENT,
+  },
+  personChipText: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
     fontSize: 14,
-    color: MIDDLE_BUTTON_GRADIENT[0],
+    color: '#E4E4E7',
   },
-  attachmentSection: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: PlutoTheme.colors.hairline,
-    paddingVertical: 14,
+  personChipTextActive: {
+    color: SPLIT_CTA_TEXT,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
   },
-  attachmentRow: {
+  splitPeopleSection: {
+    paddingHorizontal: 20,
+  },
+  splitPeopleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
   },
-  attachmentTrigger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  attachmentText: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 14,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  attachmentThumbs: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  thumbBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: '#1C1C1E',
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  thumbRemove: {
-    position: 'absolute',
-    top: -5,
-    right: -5,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: PlutoTheme.colors.canvas,
-    borderWidth: 1,
-    borderColor: '#262629',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    overflow: 'hidden',
-    backgroundColor: PlutoTheme.colors.glassFill,
-    borderTopWidth: PlutoTheme.glass.borderWidth,
-    borderTopColor: PlutoTheme.colors.glassBorder,
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: 14,
-  },
-  saveBtn: {
-    height: 48,
-    borderRadius: 12,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnDisabled: {
-    opacity: 0.35,
-  },
-  saveBtnText: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 16,
-    color: '#FFFFFF',
+  splitCountHint: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 12,
+    color: '#8E8E93',
+    marginBottom: 10,
   },
   pressed: {
     opacity: 0.72,
-  },
-  scrim: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-    justifyContent: 'flex-end',
-  },
-  pickerSheet: {
-    overflow: 'hidden',
-    backgroundColor: PlutoTheme.colors.glassDrawer,
-    borderTopLeftRadius: PlutoTheme.radii.glass,
-    borderTopRightRadius: PlutoTheme.radii.glass,
-    borderTopWidth: PlutoTheme.glass.borderWidth,
-    borderTopColor: PlutoTheme.colors.glassBorder,
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: 10,
-  },
-  sheetHandle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    marginBottom: 12,
-  },
-  sheetTitle: {
-    ...PlutoTheme.typography.sectionLabel,
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    color: PlutoTheme.colors.textSecondary,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PlutoTheme.colors.hairline,
-  },
-  pickerOption: {
-    paddingVertical: 15,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PlutoTheme.colors.hairline,
-  },
-  pickerOptionText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 16,
-    color: PlutoTheme.colors.textPrimary,
   },
 });

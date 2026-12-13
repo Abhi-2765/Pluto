@@ -1,61 +1,128 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
 
-import { CategoryBadge } from '@/components/ui/CategoryIcon';
+import { FLATICON_GLYPHS } from '@/theme/flaticonGlyphs';
 import { PlutoTheme } from '@/theme/tokens';
+import type { CategoryIconName } from '@/types/finance';
 
 interface EmptyStateProps {
-  emoji: string;
+  iconName?: CategoryIconName;
+  icon?: LucideIcon;
   color?: string;
   title: string;
-  subtitle: string;
-  hint?: string;
+  subtitle?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export function EmptyState({
-  emoji,
+  iconName,
+  icon: Icon,
   color = PlutoTheme.colors.textSecondary,
   title,
   subtitle,
-  hint = 'Tap or hold & drag the + button below',
+  actionLabel,
+  onAction,
 }: EmptyStateProps) {
+  const glyph = iconName ? FLATICON_GLYPHS[iconName] : undefined;
+
   return (
     <View style={styles.container}>
-      <CategoryBadge emoji={emoji} color={color} size={56} emojiSize={28} />
+      {glyph ? (
+        <View style={styles.halo}>
+          <Text style={[styles.flaticonGlyph, { color }]}>{glyph}</Text>
+        </View>
+      ) : Icon ? (
+        <View style={styles.halo}>
+          <Icon size={30} color={color} strokeWidth={1.4} />
+        </View>
+      ) : null}
+
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.subtitle}>{subtitle}</Text>
-      <Text style={styles.hint}>{hint}</Text>
+      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+
+      {actionLabel && onAction ? (
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            onAction();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          hitSlop={12}
+          style={({ pressed }) => [
+            styles.actionLink,
+            pressed && styles.actionPressed,
+          ]}
+        >
+          <Text style={styles.actionText}>{actionLabel}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+    minHeight: 260,
     paddingVertical: 32,
-    paddingHorizontal: 20,
+    paddingHorizontal: 28,
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
+  },
+  halo: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    backgroundColor: '#121215',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 18,
+  },
+  flaticonGlyph: {
+    fontFamily: 'FlaticonRR',
+    fontSize: 32,
+    lineHeight: 36,
+    textAlign: 'center',
   },
   title: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.body.fontSize,
+    fontSize: 16,
+    letterSpacing: -0.2,
     color: PlutoTheme.colors.textPrimary,
-    marginTop: 4,
     textAlign: 'center',
   },
   subtitle: {
+    marginTop: 6,
     fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     color: PlutoTheme.colors.textSecondary,
     textAlign: 'center',
-    maxWidth: 280,
+    maxWidth: 248,
   },
-  hint: {
-    marginTop: 4,
+  actionLink: {
+    marginTop: 18,
+    minHeight: 38,
+    paddingHorizontal: 16,
+    borderRadius: PlutoTheme.radii.full,
+    backgroundColor: '#141416',
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionPressed: {
+    opacity: 0.65,
+  },
+  actionText: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 12,
-    color: PlutoTheme.colors.green,
-    textAlign: 'center',
+    fontSize: 13,
+    color: PlutoTheme.colors.textPrimary,
   },
 });

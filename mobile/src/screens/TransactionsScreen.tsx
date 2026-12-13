@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { X } from 'lucide-react-native';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
+import { Receipt, X } from 'lucide-react-native';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
@@ -18,7 +18,21 @@ import type {
   LedgerFilterOption,
   TransactionKind,
 } from '@/types/finance';
-import { computeCategorySlices, formatGroupLabel } from '@/utils/ledger';
+import {
+  computeCategorySlices,
+  CURRENT_MONTH_KEY,
+  formatGroupLabel,
+  formatMonthLabel,
+} from '@/utils/ledger';
+
+function shiftMonthKey(monthKey: string, delta: number): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const y = Number(yStr) || 2026;
+  const m = (Number(mStr) || 1) - 1;
+  const next = new Date(y, m + delta, 1);
+  const mm = String(next.getMonth() + 1).padStart(2, '0');
+  return `${next.getFullYear()}-${mm}`;
+}
 
 const FILTER_TO_KIND: Record<
   Exclude<LedgerFilterOption, 'All'>,
@@ -45,27 +59,41 @@ export function TransactionsScreen() {
     }
     return map;
   }, [categories]);
-  const [monthIdx, setMonthIdx] = useState(
-    Math.max(0, monthTransactions.length - 1)
+  const [selectedMonthKey, setSelectedMonthKey] = useState<string>(
+    () => params.monthKey ?? CURRENT_MONTH_KEY
   );
   const [filter, setFilter] = useState<LedgerFilterOption>('All');
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (params.monthKey) {
-      const idx = monthTransactions.findIndex((m) => m.key === params.monthKey);
-      if (idx >= 0) setMonthIdx(idx);
+      setSelectedMonthKey(params.monthKey);
     }
     if (params.dateKey) {
       setSelectedDateKey(params.dateKey);
     }
-  }, [params.monthKey, params.dateKey, monthTransactions]);
+  }, [params.monthKey, params.dateKey]);
 
-  const safeMonthIdx = Math.min(
-    Math.max(0, monthIdx),
-    Math.max(0, monthTransactions.length - 1)
-  );
-  const currentMonth = monthTransactions[safeMonthIdx];
+  const maxMonthKey = useMemo(() => {
+    let max = CURRENT_MONTH_KEY;
+    for (const m of monthTransactions) {
+      if (m.key > max) max = m.key;
+    }
+    return max;
+  }, [monthTransactions]);
+
+  const currentMonth = useMemo(() => {
+    const found = monthTransactions.find((m) => m.key === selectedMonthKey);
+    if (found) return found;
+    return {
+      key: selectedMonthKey,
+      label: formatMonthLabel(selectedMonthKey),
+      spent: 0,
+      income: 0,
+      categories: [],
+      groups: [],
+    };
+  }, [monthTransactions, selectedMonthKey]);
 
   const targetDateLabel = selectedDateKey
     ? formatGroupLabel(selectedDateKey)
@@ -122,15 +150,18 @@ export function TransactionsScreen() {
           label={currentMonth.label}
           spent={currentMonth.spent}
           income={currentMonth.income}
-          canPrev={safeMonthIdx > 0}
-          canNext={safeMonthIdx < monthTransactions.length - 1}
+          canPrev
+          canNext={selectedMonthKey < maxMonthKey}
           onPrev={() => {
             setSelectedDateKey(null);
-            setMonthIdx((i) => Math.max(0, i - 1));
+            setSelectedMonthKey((k) => shiftMonthKey(k, -1));
           }}
           onNext={() => {
             setSelectedDateKey(null);
-            setMonthIdx((i) => Math.min(monthTransactions.length - 1, i + 1));
+            setSelectedMonthKey((k) => {
+              const next = shiftMonthKey(k, 1);
+              return next > maxMonthKey ? maxMonthKey : next;
+            });
           }}
         />
 
@@ -147,6 +178,9 @@ export function TransactionsScreen() {
           {targetDateLabel ? (
             <Pressable
               onPress={() => setSelectedDateKey(null)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Clear ${targetDateLabel} filter`}
               style={styles.dateChip}
             >
               <Text style={styles.dateChipText}>{targetDateLabel}</Text>
@@ -157,8 +191,8 @@ export function TransactionsScreen() {
 
         {filteredGroups.length === 0 ? (
           <EmptyState
-            emoji="💸"
-            color={PlutoTheme.colors.red}
+            iconName="receipt"
+            color={PlutoTheme.colors.textSecondary}
             title={
               currentMonth.groups.length === 0
                 ? 'No transactions yet'
@@ -166,8 +200,19 @@ export function TransactionsScreen() {
             }
             subtitle={
               currentMonth.groups.length === 0
-                ? 'Log your first expense, income, or transfer.'
+                ? 'Your expenses, income, and transfers will appear here.'
                 : 'Try clearing the day filter or switching the ledger filter.'
+            }
+            actionLabel={
+              currentMonth.groups.length === 0 ? undefined : 'Clear filters'
+            }
+            onAction={
+              currentMonth.groups.length === 0
+                ? undefined
+                : () => {
+                    setSelectedDateKey(null);
+                    setFilter('All');
+                  }
             }
           />
         ) : (
@@ -210,6 +255,7 @@ export function TransactionsScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: PlutoTheme.spacing.screenPadding,
     paddingTop: PlutoTheme.spacing.md,
     paddingBottom: 120,

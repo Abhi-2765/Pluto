@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 
@@ -45,7 +46,11 @@ export interface HoldingTxInput {
 
 interface InvestmentsContextValue {
   investments: InvestmentItem[];
-  createHolding: (input: HoldingCreateInput, accountId?: string) => void;
+  createHolding: (
+    input: HoldingCreateInput,
+    accountId?: string,
+    initialDateLabel?: string
+  ) => void;
   updateHolding: (id: string, input: HoldingCreateInput) => void;
   deleteHolding: (id: string) => void;
   setSipStatus: (id: string, status: SipStatus) => void;
@@ -87,6 +92,8 @@ export function InvestmentsProvider({
   } = useAccounts();
 
   const [investments, setInvestments] = useState<InvestmentItem[]>([]);
+  const investmentsRef = useRef(investments);
+  investmentsRef.current = investments;
 
   useEffect(() => {
     let mounted = true;
@@ -146,13 +153,13 @@ export function InvestmentsProvider({
   );
 
   const createHolding = useCallback(
-    (input: HoldingCreateInput, accountId?: string) => {
+    (input: HoldingCreateInput, accountId?: string, initialDateLabel?: string) => {
       if (!user) return;
       const amount = Math.max(0, round2(input.invested));
       const initialTx =
         amount > 0
           ? {
-              dateLabel: getTodayLabel(),
+              dateLabel: initialDateLabel ?? getTodayLabel(),
               type: (input.isSip ? 'SIP' : 'Buy') as HoldingTxType,
               amount,
               accountId,
@@ -182,14 +189,21 @@ export function InvestmentsProvider({
 
   const updateHolding = useCallback(
     (id: string, input: HoldingCreateInput) => {
+      const target = investments.find((item) => item.id === id);
       setInvestments((prev) =>
         prev.map((item) => (item.id === id ? { ...item, ...input } : item))
       );
       if (user && /^\d+$/.test(id)) {
         void updateHoldingMetaDb(user.id, Number(id), input);
       }
+      if (target) {
+        const updatedHolding = { ...target, ...input };
+        for (const tx of target.transactions) {
+          syncHoldingTxToLedger(updatedHolding, tx);
+        }
+      }
     },
-    [user]
+    [investments, syncHoldingTxToLedger, user]
   );
 
   const deleteHolding = useCallback(
@@ -201,7 +215,12 @@ export function InvestmentsProvider({
       }
       if (target) {
         for (const tx of target.transactions) {
-          removeSyncedTransaction(`inv:${id}:${tx.id}`);
+          const adjustments: BalanceAdjustment[] = [];
+          if (tx.accountId) {
+            const prevSigned = tx.type === 'Sell' ? tx.amount : -tx.amount;
+            adjustments.push({ accountId: tx.accountId, delta: -prevSigned });
+          }
+          removeSyncedTransaction(`inv:${id}:${tx.id}`, adjustments);
         }
       }
     },
@@ -268,10 +287,10 @@ export function InvestmentsProvider({
       if (user && /^\d+$/.test(id)) {
         void updateHoldingMetaDb(user.id, Number(id), {
           isSip: false,
-          sipAmount: undefined,
-          sipStatus: undefined,
-          sipFrequency: undefined,
-          nextSipLabel: undefined,
+          sipAmount: null,
+          sipStatus: null,
+          sipFrequency: null,
+          nextSipLabel: null,
         });
       }
     },
@@ -280,7 +299,7 @@ export function InvestmentsProvider({
 
   const addHoldingTransaction = useCallback(
     (holdingId: string, input: HoldingTxInput) => {
-      const target = investments.find((i) => i.id === holdingId);
+      const target = investmentsRef.current.find((i) => i.id === holdingId);
       if (!target) return;
 
       const absAmount = Math.max(0, round2(input.amount));
@@ -302,6 +321,8 @@ export function InvestmentsProvider({
         ]);
         void addHoldingTxDb(Number(holdingId), txData, nextInvested).then(
           (created) => {
+            const latestTarget =
+              investmentsRef.current.find((i) => i.id === holdingId) ?? target;
             setInvestments((prev) =>
               prev.map((item) => {
                 if (item.id !== holdingId) return item;
@@ -314,7 +335,7 @@ export function InvestmentsProvider({
               })
             );
             syncHoldingTxToLedger(
-              target,
+              latestTarget,
               created,
               input.accountId
                 ? [{ accountId: input.accountId, delta }]
@@ -324,7 +345,7 @@ export function InvestmentsProvider({
         );
       }
     },
-    [investments, syncHoldingTxToLedger]
+    [syncHoldingTxToLedger]
   );
 
   const updateHoldingTransaction = useCallback(

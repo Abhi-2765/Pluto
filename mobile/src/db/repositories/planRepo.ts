@@ -88,7 +88,7 @@ export async function addBudgetSpendDb(
   const db = await getDb();
   await db.runAsync(
     `UPDATE budgets
-     SET spent_amount = spent_amount + ?, updated_at = ?
+     SET spent_amount = ROUND(spent_amount + ?, 2), updated_at = ?
      WHERE id = ? AND user_id = ?;`,
     [Math.max(0, Math.round(amount * 100) / 100), Date.now(), budgetId, userId]
   );

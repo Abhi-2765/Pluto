@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
 import { usePathname } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Plus } from 'lucide-react-native';
@@ -29,6 +28,7 @@ import {
   getRadialNodePositions,
   type RadialOption,
 } from '@/components/layout/RadialActionMenu';
+import { PlutoLogo } from '@/components/ui/PlutoLogo';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
 import { PlutoTheme } from '@/theme/tokens';
 
@@ -117,21 +117,6 @@ const LOANS_RADIAL_OPTIONS: RadialOption[] = [
     label: 'Pay EMI',
     color: PlutoTheme.colors.green,
     image: require('../../../assets/icons/loan-pay-emi.png'),
-  },
-];
-
-const LENDING_RADIAL_OPTIONS: RadialOption[] = [
-  {
-    id: 'group-split',
-    label: 'Group split',
-    color: '#818CF8',
-    image: require('../../../assets/icons/lending-group.png'),
-  },
-  {
-    id: 'individual-split',
-    label: 'Individual split',
-    color: '#A5B4FC',
-    image: require('../../../assets/icons/splits-people.png'),
   },
 ];
 
@@ -258,13 +243,12 @@ const ROUTE_ACTIONS: Record<string, ActionConfig> = {
   },
   '/lending': {
     id: 'lending',
-    label: 'Add lending or split',
+    label: 'Add split',
     ringWord: 'SPLIT',
     ringCount: 4,
     colors: ['#E9D5FF', '#C084FC', '#A855F7'],
     glowColor: '#C084FC',
     iconColor: PlutoTheme.colors.textOnGreen,
-    radialOptions: LENDING_RADIAL_OPTIONS,
   },
 };
 
@@ -319,8 +303,10 @@ export function AddButton({ floating = false }: AddButtonProps) {
   const optionCount = radialOptions?.length ?? 0;
 
   useEffect(() => {
-    if (radialOptions) {
+    if (radialOptions && radialOptions.length > 0) {
       prepareRadial(id, radialOptions);
+    } else {
+      prepareRadial(null, []);
     }
   }, [id, radialOptions, prepareRadial]);
 
@@ -334,13 +320,11 @@ export function AddButton({ floating = false }: AddButtonProps) {
   };
 
   const panGesture = Gesture.Pan()
+    .enabled(optionCount > 0)
     .minDistance(0)
     .onBegin(() => {
       'worklet';
-      if (optionCount === 0) {
-        runOnJS(handleNonRadialPress)();
-        return;
-      }
+      if (optionCount === 0) return;
 
       if (isOpenSv.value === 1) {
         closingOnBegin.value = 1;
@@ -427,20 +411,17 @@ export function AddButton({ floating = false }: AddButtonProps) {
     <View style={styles.cutout}>
       <GestureDetector gesture={panGesture}>
         <Pressable
+          onPress={optionCount === 0 ? handleNonRadialPress : undefined}
           accessibilityRole="button"
           accessibilityLabel={label}
           style={({ pressed }) => [
             styles.button,
-            { shadowColor: isHome ? '#E8C468' : glowColor },
+            { shadowColor: isHome ? '#C8CDD6' : glowColor },
             pressed && styles.pressed,
           ]}
         >
           {isHome ? (
-            <Image
-              source={require('../../../assets/images/pluto-logo.png')}
-              style={styles.planetImage}
-              contentFit="cover"
-            />
+            <PlutoLogo size={ADD_BUTTON_DIAMETER} />
           ) : (
             <>
               <Svg
@@ -586,10 +567,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 10,
     elevation: 6,
-  },
-  planetImage: {
-    width: ADD_BUTTON_DIAMETER,
-    height: ADD_BUTTON_DIAMETER,
   },
   innerHighlight: {
     borderRadius: PlutoTheme.radii.full,

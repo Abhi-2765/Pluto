@@ -121,7 +121,7 @@ export async function adjustBankBalanceDb(
   const db = await getDb();
   await db.runAsync(
     `UPDATE bank_accounts
-     SET balance = MAX(0, ROUND(balance + ?, 2)), updated_at = ?
+     SET balance = ROUND(balance + ?, 2), updated_at = ?
      WHERE id = ?;`,
     [delta, Date.now(), accountId]
   );

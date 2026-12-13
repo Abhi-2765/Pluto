@@ -11,22 +11,24 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
+  BookUser,
   Check,
+  ChevronRight,
+  Paperclip,
   Pencil,
   Plus,
   Search,
   Trash2,
   Users,
 } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ScreenContainer } from '@/components/layout/ScreenContainer';
+import { CompactGlossyFooter } from '@/components/add/GlossyAddPrimitives';
 import { AddEntityModal } from '@/components/lending/AddEntityModal';
 import {
-  DetailBalanceCard,
-  DetailBottomActions,
-  DetailHistoryLinkRow,
+  DetailHeroRow,
   DetailOptionsSheet,
+  DetailSettleButton,
   DetailTopBar,
 } from '@/components/lending/DetailChrome';
 import {
@@ -36,6 +38,7 @@ import {
 import { AmountText } from '@/components/ui/AmountText';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import {
   RuledErrorText,
   RuledInputRow,
@@ -43,7 +46,12 @@ import {
   SheetSaveButton,
 } from '@/components/ui/RuledForm';
 import { useLending } from '@/hooks/useLending';
-import { PlutoTheme } from '@/theme/tokens';
+import { formatINR, PlutoTheme } from '@/theme/tokens';
+import type { GroupExpense, GroupMemberShare } from '@/types/finance';
+import { pickContactFriend } from '@/utils/contacts';
+
+const SPLIT_ACCENT = '#C084FC';
+const SPLIT_CTA_TEXT = PlutoTheme.colors.textOnGreen;
 
 export function GroupDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -85,101 +93,139 @@ export function GroupDetailScreen() {
       : friends.filter((f) => f.name.toLowerCase().includes(q));
   }, [friends, deferredMemberSearch]);
 
+  const allMembers = useMemo(() => {
+    if (!group) return [];
+    const byId = new Map<string, GroupMemberShare>();
+    for (const m of group.memberBalances) {
+      byId.set(m.memberId, m);
+    }
+    for (const memberId of group.memberIds) {
+      if (!byId.has(memberId)) {
+        const friend = friends.find((f) => f.id === memberId);
+        byId.set(memberId, {
+          memberId,
+          name: friend?.name ?? 'Member',
+          balance: 0,
+        });
+      }
+    }
+    return Array.from(byId.values());
+  }, [group, friends]);
+
+  const groupedExpenses = useMemo(() => {
+    if (!group) return [];
+    const map = new Map<string, GroupExpense[]>();
+    for (const exp of group.expenses) {
+      const key = exp.fullDate || exp.dateShort || exp.monthLabel;
+      const list = map.get(key) ?? [];
+      list.push(exp);
+      map.set(key, list);
+    }
+    return Array.from(map.entries()).map(([dateLabel, items]) => ({
+      dateLabel,
+      items,
+    }));
+  }, [group]);
+
   if (!group) {
     return (
-      <ScreenContainer>
-        <DetailTopBar backLabel="Back" />
+      <SafeAreaView edges={['top']} style={styles.root}>
+        <DetailTopBar title="Group" backLabel="Back" />
         <View style={styles.notFoundBox}>
-          <Text style={styles.notFoundText}>Group not found</Text>
+          <EmptyState
+            iconName="users-round"
+            color={PlutoTheme.colors.textSecondary}
+            title="Group not found"
+            subtitle="It may have been deleted."
+            actionLabel="Back to Ledger"
+            onAction={() => router.back()}
+          />
         </View>
-      </ScreenContainer>
+      </SafeAreaView>
     );
   }
-
-  const avatarLetters = [
-    'Y',
-    ...group.memberBalances
-      .slice(0, 3)
-      .map((m) => m.name.slice(0, 1).toUpperCase()),
-  ];
 
   const isPositive = group.balance > 0;
 
   return (
-    <ScreenContainer>
+    <SafeAreaView edges={['top']} style={styles.root}>
       <DetailTopBar
+        title={group.name}
         backLabel="Back to Ledger"
         moreLabel="Group options"
         onMorePress={() => setMoreSheetOpen(true)}
       />
 
       <ScrollView
+        style={styles.flex}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: 112 + Math.max(insets.bottom, 12) },
-        ]}
+        contentContainerStyle={styles.scrollContent}
       >
-        {/* Header Block */}
-        <View style={styles.headerBlock}>
-          <View style={styles.titleCol}>
-            <Text style={styles.groupTitle} numberOfLines={2}>
-              {group.name}
-            </Text>
-            <Text style={styles.memberCount}>
-              {group.memberCount} members
-            </Text>
-          </View>
-
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setMembersSheetOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Manage group members"
-            style={({ pressed }) => [
-              styles.avatarStack,
-              pressed && styles.pressed,
-            ]}
-          >
-            {avatarLetters.map((letter, idx) => (
-              <View
-                key={`${letter}-${idx}`}
-                style={[styles.stackAvatar, idx > 0 && styles.stackOverlap]}
-              >
-                <Text style={styles.stackAvatarText}>{letter}</Text>
-              </View>
-            ))}
-          </Pressable>
-        </View>
-
-        <DetailBalanceCard
-          eyebrow="Your balance in this group"
+        <DetailHeroRow
+          icon={<Users size={32} color={SPLIT_ACCENT} strokeWidth={1.8} />}
           balance={group.balance}
-          glowId="groupGlow"
-          meta={
-            <View style={styles.totalSpentRow}>
-              <Text style={styles.totalSpentText}>Total spent </Text>
-              <AmountText
-                amount={group.totalSpent}
-                style={styles.totalSpentAmount}
-              />
-            </View>
+          subtitle={
+            isPositive
+              ? 'You are owed'
+              : group.balance < 0
+                ? 'You owe'
+                : 'Settled'
           }
         />
+
+        {group.balance !== 0 ? (
+          <DetailSettleButton
+            label={isPositive ? 'Mark as received' : 'Settle balance'}
+            amount={Math.abs(group.balance)}
+            isPositive={isPositive}
+            onPress={() => {
+              setSplitMode('Settle up');
+              setSplitAmount(Math.abs(group.balance));
+              setSplitOpen(true);
+            }}
+          />
+        ) : null}
 
         {/* Member Balances */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>BALANCES</Text>
-          {group.memberBalances.length === 0 ? (
-            <View style={styles.emptyBalances}>
-              <Text style={styles.emptyBalancesText}>
-                Add members or splits to track balances.
-              </Text>
+          <View style={styles.rowsWrap}>
+            <View style={styles.memberRow}>
+              <View style={styles.memberMeta}>
+                <Text style={styles.memberName} numberOfLines={1}>
+                  You
+                </Text>
+                <Text style={styles.memberStatus}>
+                  {group.balance > 0
+                    ? 'You are owed'
+                    : group.balance < 0
+                      ? 'You owe'
+                      : 'Settled'}
+                </Text>
+              </View>
+
+              <View style={styles.memberRight}>
+                {group.balance === 0 ? (
+                  <Text style={styles.settledValue}>₹0</Text>
+                ) : (
+                  <AmountText
+                    amount={group.balance}
+                    showSign={group.balance > 0}
+                    style={[
+                      styles.memberBalance,
+                      {
+                        color:
+                          group.balance > 0
+                            ? PlutoTheme.colors.green
+                            : PlutoTheme.colors.red,
+                      },
+                    ]}
+                  />
+                )}
+              </View>
             </View>
-          ) : (
-            group.memberBalances.map((member) => {
+
+            {allMembers.map((member) => {
               const mPos = member.balance > 0;
               const mNeg = member.balance < 0;
               const mColor = mPos
@@ -189,24 +235,29 @@ export function GroupDetailScreen() {
                   : PlutoTheme.colors.textSecondary;
 
               return (
-                <View key={member.memberId}>
-                  <View style={styles.memberRow}>
-                    <View style={styles.memberLeft}>
-                      <View style={styles.memberAvatar}>
-                        <Text style={styles.memberAvatarText}>
-                          {member.name.slice(0, 1).toUpperCase()}
-                        </Text>
-                      </View>
-                      <View style={styles.memberMeta}>
-                        <Text style={styles.memberName} numberOfLines={1}>
-                          {member.name}
-                        </Text>
-                        <Text style={styles.memberStatus}>
-                          {mPos ? 'Owes you' : mNeg ? 'You owe' : 'Settled'}
-                        </Text>
-                      </View>
-                    </View>
+                <Pressable
+                  key={member.memberId}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    router.push(`/friend/${member.memberId}`);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${member.name}`}
+                  style={({ pressed }) => [
+                    styles.memberRow,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.memberMeta}>
+                    <Text style={styles.memberName} numberOfLines={1}>
+                      {member.name}
+                    </Text>
+                    <Text style={styles.memberStatus}>
+                      {mPos ? 'Owes you' : mNeg ? 'You owe' : 'Settled'}
+                    </Text>
+                  </View>
 
+                  <View style={styles.memberRight}>
                     {member.balance === 0 ? (
                       <Text style={styles.settledValue}>₹0</Text>
                     ) : (
@@ -216,29 +267,111 @@ export function GroupDetailScreen() {
                         style={[styles.memberBalance, { color: mColor }]}
                       />
                     )}
+                    <ChevronRight size={17} color="#6B6B70" strokeWidth={1.8} />
                   </View>
-                  <Divider />
-                </View>
+                </Pressable>
               );
-            })
-          )}
+            })}
+          </View>
         </View>
 
-        <DetailHistoryLinkRow
-          count={group.expenses.length}
-          onPress={() => router.push(`/group/${group.id}/history`)}
-        />
+        {/* History by Date */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>HISTORY</Text>
+          {groupedExpenses.length === 0 ? (
+            <View style={styles.emptyPad}>
+              <EmptyState
+                iconName="receipt"
+                title="No splits yet"
+                subtitle="Splits logged in this group will appear here."
+              />
+            </View>
+          ) : (
+            groupedExpenses.map((dateGroup) => (
+              <View key={dateGroup.dateLabel} style={styles.dateGroup}>
+                <Text style={styles.dateLabel}>{dateGroup.dateLabel}</Text>
+                <View style={styles.rowsWrap}>
+                  {dateGroup.items.map((exp) => {
+                    const expPos = exp.yourImpact > 0;
+                    const isMuted =
+                      !exp.involved || exp.title.startsWith('Repayment');
+                    const amountColor = !exp.involved
+                      ? PlutoTheme.colors.textSecondary
+                      : isMuted
+                        ? PlutoTheme.colors.textSecondary
+                        : expPos
+                          ? PlutoTheme.colors.green
+                          : PlutoTheme.colors.red;
+
+                    return (
+                      <Pressable
+                        key={exp.id}
+                        onPress={() => {
+                          void Haptics.selectionAsync();
+                          router.push(`/group/${group.id}/history`);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${exp.title}`}
+                        style={({ pressed }) => [
+                          styles.memberRow,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <View style={styles.memberMeta}>
+                          <View style={styles.historyTitleRow}>
+                            <Text
+                              style={[
+                                styles.memberName,
+                                isMuted && styles.historyTitleMuted,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {exp.title}
+                            </Text>
+                            {exp.attachment ? (
+                              <Paperclip
+                                size={13}
+                                color={PlutoTheme.colors.textSecondary}
+                                strokeWidth={1.75}
+                              />
+                            ) : null}
+                          </View>
+                          <Text style={styles.memberStatus} numberOfLines={1}>
+                            {exp.paidBy} paid · {formatINR(exp.totalPaid)}
+                          </Text>
+                        </View>
+
+                        <View style={styles.memberRight}>
+                          {!exp.involved ? (
+                            <Text style={styles.settledValue}>Not involved</Text>
+                          ) : (
+                            <AmountText
+                              amount={exp.yourImpact}
+                              showSign={expPos}
+                              style={[styles.memberBalance, { color: amountColor }]}
+                            />
+                          )}
+                          <ChevronRight
+                            size={17}
+                            color="#6B6B70"
+                            strokeWidth={1.8}
+                          />
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ))
+          )}
+        </View>
       </ScrollView>
 
-      <DetailBottomActions
-        onAddSplit={() => router.push(`/split?kind=group&groupId=${group.id}`)}
-        showSettle={group.balance !== 0}
-        settleLabel={isPositive ? 'Mark as received' : 'Settle balance'}
-        onSettle={() => {
-          setSplitMode('Settle up');
-          setSplitAmount(Math.abs(group.balance));
-          setSplitOpen(true);
-        }}
+      <CompactGlossyFooter
+        label="Add split"
+        onPress={() => router.push(`/split?kind=group&groupId=${group.id}`)}
+        accentColor={SPLIT_ACCENT}
+        textColor={SPLIT_CTA_TEXT}
       />
 
       <DetailOptionsSheet
@@ -345,6 +478,31 @@ export function GroupDetailScreen() {
             <Divider />
 
             <ScrollView style={styles.membersList}>
+              <View>
+                <View style={styles.memberCheckRow}>
+                  <View style={styles.memberCheckLeft}>
+                    <View style={styles.smallAvatar}>
+                      <Text style={styles.smallAvatarText}>Y</Text>
+                    </View>
+                    <Text style={styles.memberCheckName}>You</Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.checkbox,
+                      styles.checkboxChecked,
+                      styles.checkboxLocked,
+                    ]}
+                  >
+                    <Check
+                      size={12}
+                      color={PlutoTheme.colors.textPrimary}
+                      strokeWidth={2.5}
+                    />
+                  </View>
+                </View>
+                <Divider />
+              </View>
               {filteredFriends.map((friend) => {
                 const checked = group.memberIds.includes(friend.id);
                 return (
@@ -391,16 +549,40 @@ export function GroupDetailScreen() {
               })}
             </ScrollView>
 
-            <Pressable
-              onPress={() => {
-                setMembersSheetOpen(false);
-                setNewFriendOpen(true);
-              }}
-              style={styles.newFriendLink}
-            >
-              <Plus size={16} color="#4D82FF" strokeWidth={2} />
-              <Text style={styles.newFriendText}>New friend</Text>
-            </Pressable>
+            <View style={styles.membersFooterLinks}>
+              <Pressable
+                onPress={() => {
+                  setMembersSheetOpen(false);
+                  setNewFriendOpen(true);
+                }}
+                style={styles.newFriendLink}
+              >
+                <Plus size={16} color="#4D82FF" strokeWidth={2} />
+                <Text style={styles.newFriendText}>New friend</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  void pickContactFriend().then((picked) => {
+                    if (!picked) return;
+                    void addFriend(picked.name, {
+                      contactId: picked.contactId,
+                      phone: picked.phone,
+                    }).then((created) => {
+                      if (!group.memberIds.includes(created.id)) {
+                        toggleGroupMember(group.id, created.id);
+                      }
+                    });
+                  });
+                }}
+                style={styles.newFriendLink}
+              >
+                <BookUser size={16} color="#C084FC" strokeWidth={2} />
+                <Text style={[styles.newFriendText, { color: '#C084FC' }]}>
+                  Pick from contacts
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -472,134 +654,56 @@ export function GroupDetailScreen() {
         }}
         onCancel={() => setConfirmDeleteOpen(false)}
       />
-    </ScreenContainer>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#0A0A0B',
+  },
+  flex: {
+    flex: 1,
+  },
   notFoundBox: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-  },
-  notFoundText: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
+    paddingHorizontal: PlutoTheme.spacing.screenPadding,
   },
   scrollContent: {
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: PlutoTheme.spacing.md,
-    gap: PlutoTheme.spacing.lg,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
-  headerBlock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  titleCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 4,
-  },
-  groupTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.bold,
-    fontSize: PlutoTheme.typography.screenTitle.fontSize,
-    lineHeight: PlutoTheme.typography.screenTitle.lineHeight,
-    letterSpacing: PlutoTheme.typography.screenTitle.letterSpacing,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  memberCount: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  avatarStack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
-  stackAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: PlutoTheme.radii.full,
-    backgroundColor: '#1C1C1E',
-    borderWidth: 2,
-    borderColor: PlutoTheme.colors.canvas,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stackOverlap: {
-    marginLeft: -8,
-  },
-  stackAvatarText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: 13,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  totalSpentRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  totalSpentText: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  totalSpentAmount: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textPrimary,
+  rowsWrap: {
+    borderTopWidth: 1,
+    borderTopColor: '#1F1F22',
   },
   section: {
-    gap: 4,
+    marginTop: 24,
   },
   sectionLabel: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
-    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
-    color: PlutoTheme.colors.textSecondary,
+    fontSize: 11,
+    letterSpacing: 1.3,
+    color: '#6B6B70',
     textTransform: 'uppercase',
-    marginBottom: 4,
+    paddingHorizontal: 20,
+    marginBottom: 8,
   },
-  emptyBalances: {
-    paddingVertical: 16,
-  },
-  emptyBalancesText: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
+  emptyPad: {
+    paddingHorizontal: 20,
   },
   memberRow: {
-    minHeight: 68,
-    paddingVertical: 14,
+    minHeight: 60,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-  },
-  memberLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minWidth: 0,
-  },
-  memberAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: PlutoTheme.radii.full,
-    backgroundColor: '#1C1C1E',
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.glassBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  memberAvatarText: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textPrimary,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F22',
   },
   memberMeta: {
     flex: 1,
@@ -608,22 +712,45 @@ const styles = StyleSheet.create({
   },
   memberName: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textPrimary,
+    fontSize: 15,
+    color: '#F2F2F2',
   },
   memberStatus: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
+    fontSize: 13,
+    color: '#8E8E93',
+  },
+  memberRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   memberBalance: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 15,
   },
   settledValue: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textSecondary,
+    fontSize: 15,
+    color: '#8E8E93',
+  },
+  dateGroup: {
+    marginTop: 8,
+  },
+  dateLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 12,
+    color: '#8E8E93',
+    paddingHorizontal: 20,
+    marginBottom: 6,
+  },
+  historyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  historyTitleMuted: {
+    color: '#8E8E93',
   },
   sheetOverlay: {
     flex: 1,
@@ -726,6 +853,15 @@ const styles = StyleSheet.create({
   checkboxChecked: {
     backgroundColor: '#2563EB',
     borderColor: '#2563EB',
+  },
+  checkboxLocked: {
+    opacity: 0.55,
+  },
+  membersFooterLinks: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   newFriendLink: {
     paddingTop: 14,

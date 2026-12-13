@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { type Href, router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight, TrendingUp } from 'lucide-react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { HoldingTxModal } from '@/components/invest/HoldingTxModal';
@@ -154,14 +154,12 @@ export function InvestScreen() {
         </View>
 
         {/* Allocation Bar + 2-Column Legend */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>ALLOCATION</Text>
+        {activeCategories.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>ALLOCATION</Text>
 
-          <View style={styles.stackedBar}>
-            {activeCategories.length === 0 ? (
-              <View style={styles.emptyBar} />
-            ) : (
-              activeCategories.map((cat) => (
+            <View style={styles.stackedBar}>
+              {activeCategories.map((cat) => (
                 <View
                   key={cat.category}
                   style={{
@@ -170,11 +168,9 @@ export function InvestScreen() {
                     backgroundColor: cat.color,
                   }}
                 />
-              ))
-            )}
-          </View>
+              ))}
+            </View>
 
-          {activeCategories.length > 0 ? (
             <View style={styles.legendGrid}>
               {activeCategories.map((cat) => (
                 <View key={cat.category} style={styles.legendItem}>
@@ -193,8 +189,8 @@ export function InvestScreen() {
                 </View>
               ))}
             </View>
-          ) : null}
-        </View>
+          </View>
+        ) : null}
 
         {/* Categories Only */}
         <View style={styles.section}>
@@ -207,10 +203,9 @@ export function InvestScreen() {
 
           {activeCategories.length === 0 ? (
             <EmptyState
-              emoji="📈"
-              color={PlutoTheme.colors.gold}
+              iconName="trending-up"
               title="No investments yet"
-              subtitle="Add Mutual Funds, Stocks, Gold, or SIPs to track your portfolio."
+              subtitle="Mutual funds, stocks, gold, and SIPs will appear here."
             />
           ) : (
             <View>
@@ -307,6 +302,7 @@ export function InvestScreen() {
 
 const styles = StyleSheet.create({
   scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: PlutoTheme.spacing.screenPadding,
     paddingTop: PlutoTheme.spacing.md,
     paddingBottom: 120,

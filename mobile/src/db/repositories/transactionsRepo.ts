@@ -137,10 +137,10 @@ export async function upsertTransactionDb(
       : tx.amount < 0
         ? 'outflow'
         : 'inflow';
-  const absAmount = Math.max(
-    0.01,
-    Math.round(Math.abs(tx.amount) * 100) / 100
-  );
+  const absAmount = Math.round(Math.abs(tx.amount) * 100) / 100;
+  if (absAmount <= 0) {
+    return tx;
+  }
   const numericCatId =
     tx.categoryId && /^\d+$/.test(tx.categoryId)
       ? Number(tx.categoryId)
@@ -233,6 +233,53 @@ export async function upsertTransactionDb(
       ]
     );
     return { ...tx, id: String(res.lastInsertRowId), dateKey: txDate };
+  });
+}
+
+export async function renameAccountInTransactionsDb(
+  userId: number,
+  accountId: number,
+  oldName: string,
+  newName: string
+): Promise<void> {
+  if (!oldName || oldName === newName) return;
+  const db = await getDb();
+  const rows = await db.getAllAsync<{
+    id: number;
+    title: string;
+    metadata_json: string | null;
+  }>(
+    `SELECT id, title, metadata_json
+     FROM transactions
+     WHERE user_id = ? AND (account_id = ? OR to_account_id = ?);`,
+    [userId, accountId, accountId]
+  );
+  const now = Date.now();
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    for (const row of rows) {
+      let nextTitle = row.title;
+      if (row.title.includes(oldName)) {
+        nextTitle = row.title.split(oldName).join(newName);
+      }
+      let nextMetaJson = row.metadata_json;
+      if (row.metadata_json) {
+        try {
+          const parsed = JSON.parse(row.metadata_json) as TxMetadata;
+          if (parsed.meta && parsed.meta.includes(oldName)) {
+            parsed.meta = parsed.meta.split(oldName).join(newName);
+            nextMetaJson = JSON.stringify(parsed);
+          }
+        } catch {
+          // ignore malformed metadata_json
+        }
+      }
+      if (nextTitle !== row.title || nextMetaJson !== row.metadata_json) {
+        await txn.runAsync(
+          'UPDATE transactions SET title = ?, metadata_json = ?, updated_at = ? WHERE id = ?;',
+          [nextTitle, nextMetaJson, now, row.id]
+        );
+      }
+    }
   });
 }
 

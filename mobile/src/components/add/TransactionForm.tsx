@@ -39,10 +39,11 @@ import { useAccounts } from '@/hooks/useAccounts';
 import { useCreditCards } from '@/hooks/useCreditCards';
 import { usePlan } from '@/hooks/usePlan';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
-import type { CategoryItem } from '@/types/finance';
+import type { ActivityTransaction, CategoryItem } from '@/types/finance';
 import {
   getTodayDate,
   mapTxTypeToCategoryType,
+  parseDateKey,
   toDateKey,
 } from '@/utils/ledger';
 
@@ -58,9 +59,11 @@ const PAYMENT_METHODS: readonly PaymentMethod[] = [
 
 export function TransactionForm({
   initialMode = 'Expense',
+  editingTx,
   onSuccess,
 }: {
   initialMode?: TxKind;
+  editingTx?: ActivityTransaction;
   onSuccess: () => void;
 }) {
   const kind = initialMode;
@@ -71,30 +74,62 @@ export function TransactionForm({
     recordExpenseTransaction,
     recordIncomeTransaction,
     recordTransferTransaction,
+    upsertSyncedTransaction,
   } = useAccounts();
   const { cards, addCardSpend } = useCreditCards();
   const { budgets, recordBudgetSpend } = usePlan();
 
-  const [amountText, setAmountText] = useState('');
+  const [amountText, setAmountText] = useState(() =>
+    editingTx ? String(Math.abs(editingTx.amount)) : ''
+  );
   const [selectedCategory, setSelectedCategory] = useState<CategoryItem | null>(
-    null
+    () => {
+      if (!editingTx) return null;
+      return (
+        categories.find(
+          (c) =>
+            (editingTx.categoryId && c.id === editingTx.categoryId) ||
+            (editingTx.categoryName &&
+              c.name.toLowerCase() === editingTx.categoryName.toLowerCase())
+        ) ?? null
+      );
+    }
   );
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
   const [accountId, setAccountId] = useState<string | null>(
-    () => accounts.find((a) => a.isPrimary)?.id ?? accounts[0]?.id ?? null
+    () =>
+      editingTx?.accountId ??
+      accounts.find((a) => a.isPrimary)?.id ??
+      accounts[0]?.id ??
+      null
   );
-  const [toAccountId, setToAccountId] = useState<string | null>(
-    () => accounts[1]?.id ?? accounts[0]?.id ?? null
-  );
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [toAccountId, setToAccountId] = useState<string | null>(() => {
+    if (editingTx && kind === 'Transfer' && editingTx.title.includes(' → ')) {
+      const rhs = editingTx.title.split(' → ')[1]?.trim().toLowerCase();
+      const matched = accounts.find((a) => a.name.toLowerCase() === rhs);
+      if (matched) return matched.id;
+    }
+    return accounts[1]?.id ?? accounts[0]?.id ?? null;
+  });
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() => {
+    if (editingTx) {
+      const candidate =
+        editingTx.badge ?? editingTx.meta.split(' · ')[0]?.trim();
+      const matched = PAYMENT_METHODS.find((m) => m === candidate);
+      if (matched) return matched;
+    }
+    return 'UPI';
+  });
   const [cardId, setCardId] = useState<string | null>(
     () => cards[0]?.id ?? null
   );
 
-  const [date, setDate] = useState<Date>(() => getTodayDate());
+  const [date, setDate] = useState<Date>(() =>
+    editingTx ? parseDateKey(editingTx.dateKey) : getTodayDate()
+  );
   const [selectedBudgetName, setSelectedBudgetName] = useState<string>('__none__');
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(() => editingTx?.note ?? '');
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -173,6 +208,150 @@ export function TransactionForm({
     const dateKey = toDateKey(date);
     const cleanNote = note.trim() || undefined;
 
+    if (editingTx) {
+      const adjustments: { accountId: string; delta: number }[] = [];
+      if (editingTx.kind === 'transfer') {
+        if (editingTx.accountId) {
+          adjustments.push({
+            accountId: editingTx.accountId,
+            delta: Math.abs(editingTx.amount),
+          });
+        }
+        if (editingTx.title.includes(' → ')) {
+          const oldRhs = editingTx.title.split(' → ')[1]?.trim().toLowerCase();
+          const oldTo = accounts.find((a) => a.name.toLowerCase() === oldRhs);
+          if (oldTo) {
+            adjustments.push({
+              accountId: oldTo.id,
+              delta: -Math.abs(editingTx.amount),
+            });
+          }
+        }
+      } else if (editingTx.accountId) {
+        adjustments.push({
+          accountId: editingTx.accountId,
+          delta: -editingTx.amount,
+        });
+      }
+
+      if (kind === 'Transfer') {
+        if (!accountId || !toAccountId) {
+          setError('Add at least two bank accounts to transfer.');
+          return;
+        }
+        if (accountId === toAccountId) {
+          setError('Source and destination accounts must be different.');
+          return;
+        }
+        const fromAcc = accounts.find((a) => a.id === accountId);
+        const toAcc = accounts.find((a) => a.id === toAccountId);
+        adjustments.push({ accountId, delta: -amount });
+        adjustments.push({ accountId: toAccountId, delta: amount });
+        upsertSyncedTransaction(
+          {
+            ...editingTx,
+            title: `${fromAcc?.name ?? 'Account'} → ${toAcc?.name ?? 'Account'}`,
+            meta: `${activeCategory?.name ?? 'Self Transfer'} · ${fromAcc?.name ?? ''}`.trim(),
+            amount,
+            tone: 'transfer',
+            kind: 'transfer',
+            showSign: false,
+            emoji: activeCategory?.emoji ?? editingTx.emoji,
+            categoryId: activeCategory?.id ?? editingTx.categoryId,
+            categoryName: activeCategory?.name ?? editingTx.categoryName,
+            categoryColor: activeCategory?.color ?? editingTx.categoryColor,
+            note: cleanNote,
+            dateKey,
+            accountId,
+          },
+          adjustments
+        );
+        onSuccess();
+        return;
+      }
+
+      if (kind === 'Income') {
+        if (!accountId) {
+          setError('Select a bank account.');
+          return;
+        }
+        const matchedAcc = accounts.find((a) => a.id === accountId);
+        if (matchedAcc) {
+          adjustments.push({ accountId: matchedAcc.id, delta: amount });
+        }
+        const nextTitle =
+          cleanNote?.split('\n')[0] || activeCategory?.name || editingTx.title;
+        upsertSyncedTransaction(
+          {
+            ...editingTx,
+            title: nextTitle,
+            meta: matchedAcc ? matchedAcc.name : 'Bank account',
+            amount,
+            tone: 'income',
+            kind: 'income',
+            showSign: true,
+            badge: undefined,
+            emoji: activeCategory?.emoji ?? editingTx.emoji,
+            categoryId: activeCategory?.id ?? editingTx.categoryId,
+            categoryName: activeCategory?.name ?? editingTx.categoryName,
+            categoryColor: activeCategory?.color ?? editingTx.categoryColor,
+            note: cleanNote,
+            dateKey,
+            accountId,
+          },
+          adjustments
+        );
+        onSuccess();
+        return;
+      }
+
+      const useCardEdit = kind === 'Expense' && paymentMethod === 'Credit card';
+      if (useCardEdit && !cardId) {
+        setError('Select a credit card or switch payment method.');
+        return;
+      }
+      if (!useCardEdit && paymentMethod !== 'Cash' && !accountId) {
+        setError('Select a bank account.');
+        return;
+      }
+
+      const nextAccountId =
+        useCardEdit || paymentMethod === 'Cash'
+          ? undefined
+          : (accountId ?? undefined);
+      const matchedAcc = nextAccountId
+        ? accounts.find((a) => a.id === nextAccountId)
+        : undefined;
+      const signedAmount = -amount;
+      if (matchedAcc) {
+        adjustments.push({ accountId: matchedAcc.id, delta: signedAmount });
+      }
+      const nextTitle =
+        cleanNote?.split('\n')[0] || activeCategory?.name || editingTx.title;
+      upsertSyncedTransaction(
+        {
+          ...editingTx,
+          title: nextTitle,
+          meta: matchedAcc ? `${paymentMethod} · ${matchedAcc.name}` : paymentMethod,
+          amount: signedAmount,
+          tone: 'expense',
+          kind: 'expense',
+          showSign: false,
+          badge: paymentMethod,
+          emoji: activeCategory?.emoji ?? editingTx.emoji,
+          categoryId: activeCategory?.id ?? editingTx.categoryId,
+          categoryName: activeCategory?.name ?? editingTx.categoryName,
+          categoryColor: activeCategory?.color ?? editingTx.categoryColor,
+          note: cleanNote,
+          dateKey,
+          accountId: nextAccountId,
+        },
+        adjustments
+      );
+      onSuccess();
+      return;
+    }
+
     if (kind === 'Transfer') {
       if (!accountId || !toAccountId) {
         setError('Add at least two bank accounts to transfer.');
@@ -197,6 +376,30 @@ export function TransactionForm({
       return;
     }
 
+    if (kind === 'Income') {
+      if (!accountId) {
+        setError('Select a bank account.');
+        return;
+      }
+      const txTitle = cleanNote?.split('\n')[0] || activeCategory?.name || kind;
+      recordIncomeTransaction({
+        title: txTitle,
+        amount,
+        accountId,
+        tone: 'income',
+        kind: 'income',
+        emoji: activeCategory?.emoji,
+        categoryId: activeCategory?.id,
+        categoryName: activeCategory?.name,
+        categoryColor: activeCategory?.color,
+        note: cleanNote,
+        dateKey,
+        skipBalanceUpdate: false,
+      });
+      onSuccess();
+      return;
+    }
+
     const useCard = kind === 'Expense' && paymentMethod === 'Credit card';
     if (useCard && !cardId) {
       setError('Select a credit card or switch payment method.');
@@ -209,52 +412,33 @@ export function TransactionForm({
 
     const txTitle = cleanNote?.split('\n')[0] || activeCategory?.name || kind;
 
-    if (kind === 'Expense') {
-      recordExpenseTransaction({
-        title: txTitle,
-        amount,
-        accountId:
-          useCard || paymentMethod === 'Cash'
-            ? undefined
-            : (accountId ?? undefined),
-        tone: 'expense',
-        kind: 'expense',
-        badge: paymentMethod,
-        emoji: activeCategory?.emoji,
-        categoryId: activeCategory?.id,
-        categoryName: activeCategory?.name,
-        categoryColor: activeCategory?.color,
-        note: cleanNote,
-        dateKey,
-        skipBalanceUpdate: useCard || paymentMethod === 'Cash',
-      });
-      if (useCard && cardId) {
-        addCardSpend(cardId, amount);
-      }
-      const budgetTarget =
-        selectedBudgetName !== '__none__'
-          ? selectedBudgetName
-          : activeCategory?.name;
-      if (budgetTarget) {
-        recordBudgetSpend(budgetTarget, amount);
-      }
-    } else {
-      recordIncomeTransaction({
-        title: txTitle,
-        amount,
-        accountId:
-          paymentMethod === 'Cash' ? undefined : (accountId ?? undefined),
-        tone: 'income',
-        kind: 'income',
-        badge: paymentMethod,
-        emoji: activeCategory?.emoji,
-        categoryId: activeCategory?.id,
-        categoryName: activeCategory?.name,
-        categoryColor: activeCategory?.color,
-        note: cleanNote,
-        dateKey,
-        skipBalanceUpdate: paymentMethod === 'Cash',
-      });
+    recordExpenseTransaction({
+      title: txTitle,
+      amount,
+      accountId:
+        useCard || paymentMethod === 'Cash'
+          ? undefined
+          : (accountId ?? undefined),
+      tone: 'expense',
+      kind: 'expense',
+      badge: paymentMethod,
+      emoji: activeCategory?.emoji,
+      categoryId: activeCategory?.id,
+      categoryName: activeCategory?.name,
+      categoryColor: activeCategory?.color,
+      note: cleanNote,
+      dateKey,
+      skipBalanceUpdate: useCard || paymentMethod === 'Cash',
+    });
+    if (useCard && cardId) {
+      addCardSpend(cardId, amount);
+    }
+    const budgetTarget =
+      selectedBudgetName !== '__none__'
+        ? selectedBudgetName
+        : activeCategory?.name;
+    if (budgetTarget) {
+      recordBudgetSpend(budgetTarget, amount);
     }
 
     onSuccess();
@@ -263,7 +447,9 @@ export function TransactionForm({
   const ctaLabel =
     kind !== 'Transfer' && !activeCategory
       ? 'Select category'
-      : `Save ${kind.toLowerCase()}`;
+      : editingTx
+        ? 'Update transaction'
+        : `Save ${kind.toLowerCase()}`;
 
   const catColor = activeCategory
     ? (activeCategory.color ?? getCategoryAccentColor(activeCategory.type))
@@ -374,6 +560,22 @@ export function TransactionForm({
                 icon={<Landmark size={16} color={accentColor} strokeWidth={1.75} />}
               />
             </>
+          ) : kind === 'Income' ? (
+            <GlossyDropdown
+              title="Credited To"
+              options={accountOptions}
+              value={accountId}
+              placeholder="Credited To"
+              onChange={(id) => {
+                setAccountId(id);
+                if (error) setError(null);
+              }}
+              accentColor={accentColor}
+              variant="pill"
+              addNewLabel="Add bank account"
+              onAddNew={() => router.push('/add?type=account' as Href)}
+              icon={<Landmark size={16} color={accentColor} strokeWidth={1.75} />}
+            />
           ) : (
             <>
               <GlossyDropdown

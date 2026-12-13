@@ -5,7 +5,6 @@ import { type Href, router } from 'expo-router';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
 import { BudgetChip } from '@/components/plan/BudgetChip';
-import { CreatePlanModal } from '@/components/plan/CreatePlanModal';
 import { GoalChip } from '@/components/plan/GoalChip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs';
@@ -18,9 +17,7 @@ const PLAN_FILTERS: readonly PlanFilterOption[] = ['Budgets', 'Goals'];
 
 export function PlanScreen() {
   const [filter, setFilter] = useState<PlanFilterOption>('Budgets');
-  const { budgets, goals, createBudget, createGoal } = usePlan();
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState<'budget' | 'goal'>('budget');
+  const { budgets, goals } = usePlan();
 
   const { registerHandler } = useQuickAdd();
 
@@ -54,10 +51,9 @@ export function PlanScreen() {
           {filter === 'Budgets' ? (
             budgets.length === 0 ? (
               <EmptyState
-                emoji="📊"
-                color={PlutoTheme.colors.green}
+                iconName="pie-chart"
                 title="No budgets yet"
-                subtitle="Set a monthly or category spending limit to track your pace."
+                subtitle="Monthly and category spending limits will appear here."
               />
             ) : (
               budgets.map((budget) => (
@@ -66,36 +62,29 @@ export function PlanScreen() {
             )
           ) : goals.length === 0 ? (
             <EmptyState
-              emoji="🎯"
-              color={PlutoTheme.colors.gold}
+              iconName="piggy-bank"
               title="No goals yet"
-              subtitle="Create a savings goal and link it to an account or investment."
+              subtitle="Your savings goals and progress will appear here."
             />
           ) : (
             goals.map((goal) => <GoalChip key={goal.id} goal={goal} />)
           )}
         </View>
       </ScrollView>
-
-      <CreatePlanModal
-        visible={modalOpen}
-        mode={modalMode}
-        onClose={() => setModalOpen(false)}
-        onCreateBudget={createBudget}
-        onCreateGoal={createGoal}
-      />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
   scrollContent: {
+    flexGrow: 1,
     paddingHorizontal: PlutoTheme.spacing.screenPadding,
     paddingTop: PlutoTheme.spacing.md,
     paddingBottom: 120,
     gap: 16,
   },
   list: {
+    flex: 1,
     gap: 12,
   },
 });

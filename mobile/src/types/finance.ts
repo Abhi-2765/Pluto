@@ -92,6 +92,8 @@ export interface SplitEntry {
 export interface LedgerFriend {
   id: string;
   name: string;
+  contactId?: string;
+  phone?: string;
   balance: number; // >0: owes you, <0: you owe, 0: settled
   lastActivity: string;
   entries: SplitEntry[];

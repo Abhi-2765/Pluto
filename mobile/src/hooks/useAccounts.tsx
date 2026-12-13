@@ -16,6 +16,7 @@ import {
   listCategoriesDb,
   listTransactionsDb,
   removeTransactionBySourceDb,
+  renameAccountInTransactionsDb,
   reorderBankAccountsDb,
   syncCategoriesDb,
   updateBankAccountDb,
@@ -104,7 +105,12 @@ interface AccountsContextValue {
   recordTransferTransaction: (input: TransferTransactionInput) => void;
   upsertSyncedTransaction: (
     tx: ActivityTransaction,
-    adjustments?: BalanceAdjustment[]
+    adjustments?: BalanceAdjustment[],
+    extras?: {
+      toAccountId?: number;
+      creditCardId?: number;
+      budgetId?: number;
+    }
   ) => void;
   removeSyncedTransaction: (
     sourceRef: string,
@@ -313,7 +319,7 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
           if (!delta) return acc;
           return {
             ...acc,
-            balance: Math.max(0, roundAmount(acc.balance + delta)),
+            balance: roundAmount(acc.balance + delta),
           };
         })
       );
@@ -334,12 +340,20 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const upsertSyncedTransaction = useCallback(
-    (tx: ActivityTransaction, adjustments?: BalanceAdjustment[]) => {
+    (
+      tx: ActivityTransaction,
+      adjustments?: BalanceAdjustment[],
+      extras?: {
+        toAccountId?: number;
+        creditCardId?: number;
+        budgetId?: number;
+      }
+    ) => {
       applyBalanceAdjustments(adjustments);
       setMonthTransactions((prev) => upsertTxInMonths(prev, tx));
       setDayActivities((prev) => upsertTxInDayActivities(prev, tx));
       if (user) {
-        void upsertTransactionDb(user.id, tx);
+        void upsertTransactionDb(user.id, tx, extras);
       }
     },
     [applyBalanceAdjustments, user]
@@ -482,7 +496,10 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         [
           { accountId: fromAcc.id, delta: -absAmount },
           { accountId: toAcc.id, delta: absAmount },
-        ]
+        ],
+        {
+          toAccountId: /^\d+$/.test(toAcc.id) ? Number(toAcc.id) : undefined,
+        }
       );
     },
     [accounts, upsertSyncedTransaction]
@@ -556,6 +573,14 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
 
       if (existing.name !== nextName) {
         mapAllTransactions((tx) => replaceAccountInTx(tx, existing, nextName));
+        if (user && /^\d+$/.test(id)) {
+          void renameAccountInTransactionsDb(
+            user.id,
+            Number(id),
+            existing.name,
+            nextName
+          );
+        }
       }
 
       if (delta !== 0) {
@@ -579,6 +604,14 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
         mapAllTransactions((tx) =>
           replaceAccountInTx(tx, target, deprecatedLabel)
         );
+        if (user && /^\d+$/.test(id)) {
+          void renameAccountInTransactionsDb(
+            user.id,
+            Number(id),
+            target.name,
+            deprecatedLabel
+          );
+        }
       }
     },
     [accounts, mapAllTransactions, user]

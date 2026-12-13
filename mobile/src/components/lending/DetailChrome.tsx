@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableWithoutFeedback,
@@ -12,18 +13,20 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
   MoreHorizontal,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import { GlossDarkBox } from '@/components/add/GlossyAddPrimitives';
 import { AmountText } from '@/components/ui/AmountText';
 import { Divider } from '@/components/ui/Divider';
-import { GlassCard } from '@/components/ui/GlassCard';
 import { PlutoTheme } from '@/theme/tokens';
 
 interface DetailTopBarProps {
+  title?: string;
   backLabel?: string;
   moreLabel?: string;
   onMorePress?: () => void;
@@ -31,10 +34,15 @@ interface DetailTopBarProps {
 
 /** Shared top navigation bar for friend and group detail screens. */
 export function DetailTopBar({
+  title,
   backLabel = 'Back to Ledger',
   moreLabel = 'More options',
   onMorePress,
 }: DetailTopBarProps) {
+  const [boxWidth, setBoxWidth] = useState(0);
+  const [textWidth, setTextWidth] = useState(0);
+  const isOverflowing = boxWidth > 0 && textWidth > boxWidth;
+
   return (
     <View style={styles.topBar}>
       <Pressable
@@ -45,11 +53,53 @@ export function DetailTopBar({
         style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
       >
         <ArrowLeft
-          size={20}
-          color={PlutoTheme.colors.textPrimary}
-          strokeWidth={1.75}
+          size={19}
+          color="#F2F2F2"
+          strokeWidth={2}
         />
       </Pressable>
+
+      {title ? (
+        <View
+          style={styles.topBarTitleWrap}
+          onLayout={(e) => setBoxWidth(e.nativeEvent.layout.width)}
+        >
+          <ScrollView
+            horizontal
+            scrollEnabled={false}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={
+              isOverflowing
+                ? styles.topBarScrollOverflow
+                : styles.topBarScrollCentered
+            }
+          >
+            <Text
+              style={styles.topBarTitle}
+              numberOfLines={1}
+              onLayout={(e) => setTextWidth(e.nativeEvent.layout.width)}
+            >
+              {title}
+            </Text>
+          </ScrollView>
+          {isOverflowing ? (
+            <Svg
+              width={28}
+              height="100%"
+              style={styles.topBarFade}
+              pointerEvents="none"
+            >
+              <Defs>
+                <LinearGradient id="titleFade" x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset="0%" stopColor="#0A0A0B" stopOpacity="0" />
+                  <Stop offset="100%" stopColor="#0A0A0B" stopOpacity="1" />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#titleFade)" />
+            </Svg>
+          ) : null}
+        </View>
+      ) : null}
 
       {onMorePress ? (
         <Pressable
@@ -62,35 +112,36 @@ export function DetailTopBar({
           accessibilityLabel={moreLabel}
           style={({ pressed }) => [
             styles.iconBtn,
-            styles.iconBtnRight,
             pressed && styles.pressed,
           ]}
         >
           <MoreHorizontal
-            size={20}
-            color={PlutoTheme.colors.textSecondary}
-            strokeWidth={1.75}
+            size={19}
+            color="#F2F2F2"
+            strokeWidth={2}
           />
         </Pressable>
-      ) : null}
+      ) : (
+        <View style={styles.topBarSpacer} />
+      )}
     </View>
   );
 }
 
-interface DetailBalanceCardProps {
-  eyebrow: string;
+interface DetailHeroRowProps {
+  icon: React.ReactNode;
   balance: number;
-  glowId: string;
-  meta: React.ReactNode;
+  name?: string;
+  subtitle?: string;
 }
 
-/** Shared glass balance card with radial glow for friend and group detail screens. */
-export function DetailBalanceCard({
-  eyebrow,
+/** Form-aligned hero row with GlossDarkBox icon on the left and tabular balance on the right. */
+export function DetailHeroRow({
+  icon,
   balance,
-  glowId,
-  meta,
-}: DetailBalanceCardProps) {
+  name,
+  subtitle,
+}: DetailHeroRowProps) {
   const isPositive = balance > 0;
   const isNegative = balance < 0;
   const balanceColor = isPositive
@@ -100,140 +151,119 @@ export function DetailBalanceCard({
       : PlutoTheme.colors.textSecondary;
 
   return (
-    <View style={styles.heroWrap}>
-      <Svg
-        width="100%"
-        height="100%"
-        style={styles.heroGlow}
-        pointerEvents="none"
-      >
-        <Defs>
-          <RadialGradient id={glowId} cx="22%" cy="35%" r="68%">
-            <Stop
-              offset="0%"
-              stopColor={isNegative ? '#FF4D4D' : '#00E57A'}
-              stopOpacity="0.09"
-            />
-            <Stop
-              offset="100%"
-              stopColor={isNegative ? '#FF4D4D' : '#00E57A'}
-              stopOpacity="0"
-            />
-          </RadialGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${glowId})`} />
-      </Svg>
+    <View style={styles.heroRow}>
+      <GlossDarkBox borderRadius={20} style={styles.heroIconBox}>
+        {icon}
+      </GlossDarkBox>
 
-      <GlassCard contentStyle={styles.heroCard}>
-        <Text style={styles.heroLabel}>{eyebrow}</Text>
+      <View style={styles.heroRight}>
         <AmountText
           amount={balance}
           showSign={balance !== 0}
           style={[styles.heroAmount, { color: balanceColor }]}
         />
-        <View style={styles.heroMetaWrap}>{meta}</View>
-      </GlassCard>
+        {name ? (
+          <Text style={styles.heroName} numberOfLines={1}>
+            {name}
+          </Text>
+        ) : null}
+        {subtitle ? (
+          <Text style={styles.heroSubtitle} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
 
-interface DetailHistoryLinkRowProps {
-  count: number;
+interface DetailSettleButtonProps {
+  label: string;
+  amount: number;
+  isPositive: boolean;
   onPress: () => void;
 }
 
-/** Shared transaction history navigation row for friend and group detail screens. */
-export function DetailHistoryLinkRow({
-  count,
+/** Glossy capsule button to settle up or mark a balance as received. */
+export function DetailSettleButton({
+  label,
+  amount,
+  isPositive,
   onPress,
-}: DetailHistoryLinkRowProps) {
+}: DetailSettleButtonProps) {
   return (
-    <View>
-      <Divider />
-      <Pressable
-        onPress={() => {
-          void Haptics.selectionAsync();
-          onPress();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Transaction history"
-        style={({ pressed }) => [
-          styles.historyRow,
-          pressed && styles.pressed,
-        ]}
-      >
-        <View style={styles.historyLeft}>
-          <Text style={styles.historyTitle}>Transaction history</Text>
-          <Text style={styles.historySub}>
-            {count} {count === 1 ? 'split & repayment' : 'splits & repayments'}
-          </Text>
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [styles.settleWrap, pressed && styles.pressed]}
+    >
+      <GlossDarkBox borderRadius={16} style={styles.settleBox}>
+        <View style={styles.settleLeft}>
+          <CheckCircle2
+            size={18}
+            color={isPositive ? PlutoTheme.colors.green : '#C084FC'}
+            strokeWidth={1.9}
+          />
+          <Text style={styles.settleLabel}>{label}</Text>
         </View>
-        <ChevronRight
-          size={18}
-          color={PlutoTheme.colors.textSecondary}
-          strokeWidth={1.75}
-        />
-      </Pressable>
-      <Divider />
-    </View>
+        <View style={styles.settleRight}>
+          <AmountText amount={amount} style={styles.settleAmount} />
+          <ChevronRight size={17} color="#6B6B70" strokeWidth={1.8} />
+        </View>
+      </GlossDarkBox>
+    </Pressable>
   );
 }
 
-interface DetailBottomActionsProps {
-  onAddSplit: () => void;
-  showSettle: boolean;
-  settleLabel: string;
-  onSettle: () => void;
+interface DetailFormRowProps {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  onPress?: () => void;
 }
 
-/** Fixed side-by-side bottom action bar shared by friend and group detail screens. */
-export function DetailBottomActions({
-  onAddSplit,
-  showSettle,
-  settleLabel,
-  onSettle,
-}: DetailBottomActionsProps) {
-  const insets = useSafeAreaInsets();
+/** Hairline form-style row shared by group and friend detail screens. */
+export function DetailFormRow({
+  icon,
+  label,
+  value,
+  onPress,
+}: DetailFormRowProps) {
+  const content = (
+    <View style={styles.formRow}>
+      <View style={styles.formRowLeft}>
+        {icon}
+        <Text style={styles.formRowLabel}>{label}</Text>
+      </View>
+      <View style={styles.formRowRight}>
+        <Text style={styles.formRowValue} numberOfLines={1}>
+          {value}
+        </Text>
+        {onPress ? (
+          <ChevronRight size={17} color="#6B6B70" strokeWidth={1.8} />
+        ) : null}
+      </View>
+    </View>
+  );
+
+  if (!onPress) return content;
 
   return (
-    <View
-      style={[
-        styles.bottomBar,
-        { paddingBottom: Math.max(insets.bottom, 16) },
-      ]}
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [pressed && styles.pressed]}
     >
-      <Pressable
-        onPress={() => {
-          void Haptics.selectionAsync();
-          onAddSplit();
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Add split"
-        style={({ pressed }) => [
-          styles.primaryBtn,
-          pressed && styles.pressed,
-        ]}
-      >
-        <Text style={styles.primaryBtnText}>Add split</Text>
-      </Pressable>
-
-      {showSettle ? (
-        <Pressable
-          onPress={() => {
-            void Haptics.selectionAsync();
-            onSettle();
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={settleLabel}
-          style={({ pressed }) => [
-            styles.secondaryBtn,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.secondaryBtnText}>{settleLabel}</Text>
-        </Pressable>
-      ) : null}
-    </View>
+      {content}
+    </Pressable>
   );
 }
 
@@ -379,111 +409,152 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
+  },
+  topBarTitleWrap: {
+    flex: 1,
+    marginHorizontal: 12,
+    overflow: 'hidden',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  topBarScrollCentered: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  topBarScrollOverflow: {
+    alignItems: 'center',
+  },
+  topBarTitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontSize: 18,
+    color: '#F2F2F2',
+  },
+  topBarFade: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+  },
+  topBarSpacer: {
+    width: 38,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
-    marginLeft: -8,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#161618',
+    borderWidth: 1,
+    borderColor: '#26262A',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconBtnRight: {
-    marginLeft: 0,
-    marginRight: -8,
+  heroRow: {
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    marginBottom: 20,
   },
-  heroWrap: {
-    position: 'relative',
+  heroIconBox: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heroGlow: {
-    position: 'absolute',
-    top: -18,
-    left: -18,
-    right: -18,
-    bottom: -18,
-  },
-  heroCard: {
-    gap: 4,
-  },
-  heroLabel: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
+  heroRight: {
+    flex: 1,
+    alignItems: 'flex-end',
+    gap: 2,
   },
   heroAmount: {
-    fontFamily: PlutoTheme.typography.fontFamily.bold,
-    fontSize: PlutoTheme.typography.hero.fontSize,
-    lineHeight: PlutoTheme.typography.hero.lineHeight,
-    letterSpacing: PlutoTheme.typography.hero.letterSpacing,
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 44,
+    lineHeight: 50,
+    letterSpacing: -1.2,
+    fontVariant: ['tabular-nums'],
   },
-  heroMetaWrap: {
-    marginTop: 4,
+  heroName: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 16,
+    color: '#F2F2F2',
+    textAlign: 'right',
   },
-  historyRow: {
-    paddingVertical: 16,
+  heroSubtitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 13,
+    color: '#8E8E93',
+    textAlign: 'right',
+  },
+  settleWrap: {
+    paddingHorizontal: 20,
+    marginBottom: 20,
+  },
+  settleBox: {
+    height: 50,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
   },
-  historyLeft: {
-    flex: 1,
-    gap: 3,
-  },
-  historyTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  historySub: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  bottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+  settleLeft: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: 12,
-    backgroundColor: 'rgba(8, 8, 8, 0.92)',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: PlutoTheme.colors.hairline,
   },
-  primaryBtn: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 14,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  primaryBtnText: {
+  settleLabel: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 15,
-    color: PlutoTheme.colors.textPrimary,
+    fontSize: 14,
+    color: '#F2F2F2',
   },
-  secondaryBtn: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 14,
-    backgroundColor: '#1C1C1E',
-    borderWidth: 1,
-    borderColor: PlutoTheme.colors.hairline,
+  settleRight: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
+    gap: 6,
   },
-  secondaryBtnText: {
+  settleAmount: {
     fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 14,
+    color: '#F2F2F2',
+  },
+  formRow: {
+    minHeight: 56,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F22',
+  },
+  formRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  formRowLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: 15,
-    color: PlutoTheme.colors.textPrimary,
+    color: '#8A8A8F',
+  },
+  formRowRight: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  formRowValue: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 15,
+    color: '#F2F2F2',
+    textAlign: 'right',
   },
   scrim: {
     flex: 1,

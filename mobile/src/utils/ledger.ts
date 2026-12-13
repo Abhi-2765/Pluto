@@ -13,10 +13,18 @@ function pad2Num(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 function getRelativeDateKey(offsetDays = 0): string {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
   return `${d.getFullYear()}-${pad2Num(d.getMonth() + 1)}-${pad2Num(d.getDate())}`;
+}
+
+export function getTodayDateKey(): string {
+  return getRelativeDateKey(0);
 }
 
 export const TODAY_DATE_KEY = getRelativeDateKey(0);
@@ -150,24 +158,27 @@ export function parseDateKey(dateKey?: string): Date {
 
 /** Parses labels like "04 Dec 2026", "02 Dec", "Today, 04 Dec" into YYYY-MM-DD. */
 export function parseDateLabelToKey(label?: string): string {
-  if (!label) return TODAY_DATE_KEY;
+  const todayKey = getTodayDateKey();
+  if (!label) return todayKey;
   const trimmed = label.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
 
   const lower = trimmed.toLowerCase();
-  if (lower.startsWith('today')) return TODAY_DATE_KEY;
-  if (lower.startsWith('yesterday')) return YESTERDAY_DATE_KEY;
+  if (lower.startsWith('today')) return todayKey;
+  if (lower.startsWith('yesterday')) return getRelativeDateKey(-1);
 
   const match = trimmed.match(/(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{4}))?/);
   if (match) {
     const day = Number.parseInt(match[1], 10);
     const monIdx = MONTH_INDEX[match[2].toLowerCase()];
-    const year = match[3] ? Number.parseInt(match[3], 10) : 2026;
+    const year = match[3]
+      ? Number.parseInt(match[3], 10)
+      : new Date().getFullYear();
     if (monIdx !== undefined && day >= 1 && day <= 31) {
       return `${year}-${pad2(monIdx + 1)}-${pad2(day)}`;
     }
   }
-  return TODAY_DATE_KEY;
+  return todayKey;
 }
 
 export function dateKeyToMonthKey(dateKey: string): string {
@@ -286,12 +297,25 @@ export function computeCategorySlices(
     amount: item.amount,
     color: item.color,
     emoji: item.emoji,
-    pct: Math.max(1, Math.round(item.rawPct)),
+    pct: sorted.length <= 100 ? Math.max(1, Math.round(item.rawPct)) : Math.round(item.rawPct),
   }));
 
-  const pctSum = slices.reduce((s, c) => s + c.pct, 0);
-  if (slices.length > 0 && pctSum !== 100) {
-    slices[0].pct = Math.max(1, slices[0].pct + (100 - pctSum));
+  let diff = 100 - slices.reduce((s, c) => s + c.pct, 0);
+  if (slices.length > 0 && diff !== 0) {
+    if (diff > 0) {
+      slices[0].pct += diff;
+    } else {
+      for (let i = 0; i < slices.length && diff < 0; i++) {
+        const take = Math.min(slices[i].pct - 1, -diff);
+        if (take > 0) {
+          slices[i].pct -= take;
+          diff += take;
+        }
+      }
+      if (diff < 0) {
+        slices[0].pct = Math.max(0, slices[0].pct + diff);
+      }
+    }
   }
 
   return slices;
@@ -344,8 +368,8 @@ export function upsertTxInMonths(
 
     return {
       ...month,
-      spent: month.spent + addSpent,
-      income: month.income + addIncome,
+      spent: round2(month.spent + addSpent),
+      income: round2(month.income + addIncome),
       categories: computeCategorySlices(nextGroups, 'expense'),
       groups: nextGroups,
     };
@@ -383,8 +407,8 @@ export function removeTxFromMonths(
     if (!changed) return month;
     return {
       ...month,
-      spent: Math.max(0, month.spent - removedSpent),
-      income: Math.max(0, month.income - removedIncome),
+      spent: Math.max(0, round2(month.spent - removedSpent)),
+      income: Math.max(0, round2(month.income - removedIncome)),
       categories: computeCategorySlices(nextGroups, 'expense'),
       groups: nextGroups,
     };
@@ -401,9 +425,17 @@ function dayDeltas(tx: ActivityTransaction) {
   if (isLogOnlyInvestment(tx)) {
     return { spent: 0, income: 0 };
   }
-  const spent = tx.amount < 0 ? Math.abs(tx.amount) : 0;
+  const spent =
+    tx.amount < 0
+      ? tx.kind === 'lending' && tx.personalShare !== undefined
+        ? tx.personalShare
+        : Math.abs(tx.amount)
+      : 0;
   const income =
-    tx.amount > 0 && tx.kind !== 'transfer' && tx.kind !== 'investment'
+    tx.amount > 0 &&
+    tx.kind !== 'transfer' &&
+    tx.kind !== 'investment' &&
+    tx.kind !== 'lending'
       ? tx.amount
       : 0;
   return { spent, income };
@@ -438,14 +470,14 @@ export function removeTxFromDayActivities(
     const items = filterList(day.items);
     const more = filterList(day.more);
 
-    if (items.length === 0 && more.length === 0 && removedSpent + removedIncome > 0) {
+    if (items.length === 0 && more.length === 0) {
       continue;
     }
 
     next[dateKey] = {
       ...day,
-      spent: Math.max(0, day.spent - removedSpent),
-      income: Math.max(0, day.income - removedIncome),
+      spent: Math.max(0, round2(day.spent - removedSpent)),
+      income: Math.max(0, round2(day.income - removedIncome)),
       items,
       more,
     };
@@ -479,8 +511,8 @@ export function upsertTxInDayActivities(
     ...cleaned,
     [dateKey]: {
       ...base,
-      spent: base.spent + d.spent,
-      income: base.income + d.income,
+      spent: round2(base.spent + d.spent),
+      income: round2(base.income + d.income),
       items: [tx, ...base.items],
     },
   };

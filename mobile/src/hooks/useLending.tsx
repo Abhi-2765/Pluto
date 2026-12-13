@@ -21,6 +21,9 @@ import {
   listFriendsDb,
   listGroupsDb,
   renameFriendDb,
+  renameGroupDb,
+  toggleGroupMemberDb,
+  updateGroupExpenseDb,
   updateGroupStateDb,
 } from '@/db';
 import { type BalanceAdjustment, useAccounts } from '@/hooks/useAccounts';
@@ -72,6 +75,7 @@ export interface GroupSplitPayload {
   yourShare: number;
   memberShares: GroupSplitMemberShare[];
   accountId?: string;
+  paymentMode?: string;
   note?: string;
   category?: CategoryItem;
 }
@@ -79,11 +83,18 @@ export interface GroupSplitPayload {
 interface LendingContextValue {
   friends: LedgerFriend[];
   groups: LedgerGroup[];
-  addFriend: (name: string) => Promise<LedgerFriend>;
+  addFriend: (
+    name: string,
+    contactMeta?: { contactId?: string; phone?: string }
+  ) => Promise<LedgerFriend>;
   renameFriend: (id: string, name: string) => void;
   deleteFriend: (id: string) => void;
   deleteFriendEntry: (friendId: string, entryId: string) => void;
-  addGroup: (name: string, memberCount: number) => Promise<LedgerGroup>;
+  addGroup: (
+    name: string,
+    memberCount: number,
+    explicitFriendIds?: string[]
+  ) => Promise<LedgerGroup>;
   renameGroup: (id: string, name: string) => void;
   toggleGroupMember: (groupId: string, friendId: string) => void;
   deleteGroup: (id: string) => void;
@@ -92,6 +103,17 @@ interface LendingContextValue {
   submitGroupSplit: (payload: GroupSplitPayload) => void;
   markGroupSettled: (groupId: string, accountId?: string) => void;
   deleteGroupExpense: (groupId: string, expenseId: string) => void;
+  updateGroupExpense: (
+    groupId: string,
+    expenseId: string,
+    patch: {
+      amount: number;
+      title?: string;
+      dateLabel?: string;
+      note?: string;
+      accountId?: string;
+    }
+  ) => void;
 }
 
 const LendingContext = createContext<LendingContextValue | null>(null);
@@ -115,6 +137,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
     recordExpenseTransaction,
     recordIncomeTransaction,
     removeSyncedTransaction,
+    adjustAccountBalanceOnly,
   } = useAccounts();
 
   const [friends, setFriends] = useState<LedgerFriend[]>([]);
@@ -142,21 +165,42 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   const addFriend = useCallback(
-    async (name: string) => {
+    async (
+      name: string,
+      contactMeta?: { contactId?: string; phone?: string }
+    ) => {
+      const cleanName = name.trim();
+      const cleanContactId = contactMeta?.contactId?.trim();
+      const cleanPhone = contactMeta?.phone?.trim();
+      const normPhone = cleanPhone?.replace(/\D/g, '') ?? '';
+
+      const existing = friends.find(
+        (f) =>
+          (cleanContactId && f.contactId === cleanContactId) ||
+          (normPhone.length >= 7 &&
+            f.phone?.replace(/\D/g, '') === normPhone)
+      );
+      if (existing) return existing;
+
       if (!user) {
         return {
           id: `fr-${Date.now()}`,
-          name: name.trim(),
+          name: cleanName,
+          contactId: cleanContactId,
+          phone: cleanPhone,
           balance: 0,
           lastActivity: 'Added today',
           entries: [],
         };
       }
-      const created = await createFriendDb(user.id, name);
+      const created = await createFriendDb(user.id, cleanName, null, {
+        contactId: cleanContactId,
+        phone: cleanPhone,
+      });
       setFriends((prev) => [created, ...prev]);
       return created;
     },
-    [user]
+    [friends, user]
   );
 
   const renameFriend = useCallback(
@@ -254,10 +298,16 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addGroup = useCallback(
-    async (name: string, memberCount: number) => {
+    async (
+      name: string,
+      memberCount: number,
+      explicitFriendIds?: string[]
+    ) => {
       const cleanName = name.trim();
       const extraCount = Math.max(1, memberCount - 1);
-      const seededFriends = friends.slice(0, extraCount);
+      const seededFriends = explicitFriendIds?.length
+        ? friends.filter((f) => explicitFriendIds.includes(f.id))
+        : friends.slice(0, extraCount);
       const friendIds = seededFriends
         .map((f) => Number(f.id))
         .filter((n) => Number.isFinite(n) && n > 0);
@@ -293,29 +343,36 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
     [friends, user]
   );
 
-  const renameGroup = useCallback((id: string, name: string) => {
-    const clean = name.trim();
-    if (!clean) return;
-    setGroups((prev) =>
-      prev.map((g) =>
-        g.id === id ? { ...g, name: clean, initials: makeInitials(clean) } : g
-      )
-    );
-  }, []);
+  const renameGroup = useCallback(
+    (id: string, name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      const initials = makeInitials(clean);
+      setGroups((prev) =>
+        prev.map((g) => (g.id === id ? { ...g, name: clean, initials } : g))
+      );
+      if (user && /^\d+$/.test(id)) {
+        void renameGroupDb(Number(id), clean, initials);
+      }
+    },
+    [user]
+  );
 
   const toggleGroupMember = useCallback(
     (groupId: string, friendId: string) => {
       const friend = friends.find((f) => f.id === friendId);
+      const targetGroup = groups.find((g) => g.id === groupId);
+      const exists = targetGroup?.memberIds.includes(friendId) ?? false;
       setGroups((prev) =>
         prev.map((g) => {
           if (g.id !== groupId) return g;
-          const exists = g.memberIds.includes(friendId);
-          const nextIds = exists
+          const isMember = g.memberIds.includes(friendId);
+          const nextIds = isMember
             ? g.memberIds.filter((id) => id !== friendId)
             : [...g.memberIds, friendId];
 
           let nextBalances: GroupMemberShare[] = g.memberBalances;
-          if (exists) {
+          if (isMember) {
             nextBalances = g.memberBalances.filter(
               (m) => m.memberId !== friendId
             );
@@ -334,8 +391,11 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           };
         })
       );
+      if (user && /^\d+$/.test(groupId) && /^\d+$/.test(friendId)) {
+        void toggleGroupMemberDb(Number(groupId), Number(friendId), !exists);
+      }
     },
-    [friends]
+    [friends, groups, user]
   );
 
   const deleteGroup = useCallback(
@@ -380,6 +440,79 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
       let targetName = '';
       let prevBalance = 0;
 
+      const dateKey = parseDateLabelToKey(payload.dateLabel);
+      const recordSplitLedgerTx = (sourceRef: string) => {
+        if (payload.direction === 'owed_to_you') {
+          recordExpenseTransaction({
+            title: `${targetName} · ${payload.title}`,
+            amount: payload.amount,
+            accountId: payload.accountId,
+            skipBalanceUpdate: !payload.accountId,
+            badge: 'Lent',
+            kind: 'lending',
+            emoji: SYSTEM_TX_META.lent.emoji,
+            categoryId: 'lnd-lent',
+            categoryName: 'Lent',
+            categoryColor: SYSTEM_TX_META.lent.color,
+            metaPrefix: 'Lent',
+            note: payload.note,
+            dateKey,
+            sourceRef,
+          });
+        } else if (payload.direction === 'you_owe') {
+          recordIncomeTransaction({
+            title: `${targetName} · ${payload.title}`,
+            amount: payload.amount,
+            accountId: payload.accountId,
+            skipBalanceUpdate: !payload.accountId,
+            badge: 'Borrowed',
+            kind: 'lending',
+            emoji: SYSTEM_TX_META.borrowed.emoji,
+            categoryId: 'lnd-borrowed',
+            categoryName: 'Borrowed',
+            categoryColor: SYSTEM_TX_META.borrowed.color,
+            metaPrefix: 'Borrowed',
+            note: payload.note,
+            dateKey,
+            sourceRef,
+          });
+        } else if (prevBalance < 0) {
+          recordExpenseTransaction({
+            title: `Paid ${targetName}`,
+            amount: payload.amount,
+            accountId: payload.accountId,
+            skipBalanceUpdate: !payload.accountId,
+            badge: 'Settled',
+            kind: 'lending',
+            emoji: SYSTEM_TX_META.settled.emoji,
+            categoryId: 'lnd-settled',
+            categoryName: 'Settled',
+            categoryColor: SYSTEM_TX_META.settled.color,
+            metaPrefix: 'Paid split',
+            note: payload.note,
+            dateKey,
+            sourceRef,
+          });
+        } else {
+          recordIncomeTransaction({
+            title: `Received · ${targetName}`,
+            amount: payload.amount,
+            accountId: payload.accountId,
+            skipBalanceUpdate: !payload.accountId,
+            badge: 'Received',
+            kind: 'lending',
+            emoji: SYSTEM_TX_META.settled.emoji,
+            categoryId: 'lnd-settled',
+            categoryName: 'Settled',
+            categoryColor: SYSTEM_TX_META.settled.color,
+            metaPrefix: 'Received split',
+            note: payload.note,
+            dateKey,
+            sourceRef,
+          });
+        }
+      };
+
       if (payload.targetKind === 'Friend') {
         const target = friends.find((f) => f.id === payload.targetId);
         if (!target) return;
@@ -387,6 +520,12 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         prevBalance = target.balance;
         const nextBalance = computeNextBalance(target.balance);
         const tempEntry: SplitEntry = { id: `sp-${stamp}`, ...entryData };
+        const settlementPaidBy: 'user' | 'friend' | undefined =
+          payload.direction === 'settlement'
+            ? prevBalance < 0
+              ? 'user'
+              : 'friend'
+            : undefined;
 
         setFriends((prev) =>
           prev.map((f) =>
@@ -401,11 +540,12 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           )
         );
 
-        if (/^\d+$/.test(payload.targetId)) {
+        if (user && /^\d+$/.test(payload.targetId)) {
           void addSplitEntryDb(
             Number(payload.targetId),
             entryData,
-            nextBalance
+            nextBalance,
+            settlementPaidBy
           ).then((savedEntry) => {
             setFriends((prev) =>
               prev.map((f) =>
@@ -419,7 +559,12 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
                   : f
               )
             );
+            recordSplitLedgerTx(
+              `split:Friend:${payload.targetId}:${savedEntry.id}`
+            );
           });
+        } else {
+          recordSplitLedgerTx(`split:Friend:${payload.targetId}:${tempEntry.id}`);
         }
       } else {
         const target = groups.find((g) => g.id === payload.targetId);
@@ -438,16 +583,19 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
                 ? -payload.amount
                 : payload.amount;
 
+        const isSettlement = payload.direction === 'settlement';
+        const paidByYou =
+          payload.direction === 'owed_to_you' ||
+          (isSettlement && prevBalance < 0);
         const newExpense: GroupExpense = {
           id: `ge-${stamp}`,
           title: payload.title,
           monthLabel: getMonthLabel(payload.dateLabel),
           dateShort: formatShortDate(payload.dateLabel),
           fullDate: payload.dateLabel,
-          paidBy:
-            payload.direction === 'owed_to_you'
-              ? 'You'
-              : target.memberBalances[0]?.name ?? 'Member',
+          paidBy: paidByYou
+            ? 'You'
+            : target.memberBalances[0]?.name ?? 'Member',
           totalPaid: payload.amount,
           yourImpact: impact,
           involved: true,
@@ -460,12 +608,11 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           ],
         };
 
-        const nextTotalSpent =
-          payload.direction === 'settlement'
-            ? target.totalSpent
-            : target.totalSpent + payload.amount;
+        const nextTotalSpent = isSettlement
+          ? target.totalSpent
+          : target.totalSpent + payload.amount;
         const nextBalance = computeNextBalance(target.balance);
-        const tempEntry: SplitEntry = { id: `sp-${stamp}`, ...entryData };
+        const tempEntry: SplitEntry = { id: `ge-${stamp}`, ...entryData };
 
         setGroups((prev) =>
           prev.map((g) =>
@@ -481,7 +628,11 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           )
         );
 
-        if (/^\d+$/.test(payload.targetId)) {
+        if (user && /^\d+$/.test(payload.targetId)) {
+          const accountIdNum =
+            payload.accountId && /^\d+$/.test(payload.accountId)
+              ? Number(payload.accountId)
+              : null;
           void updateGroupStateDb(
             Number(payload.targetId),
             nextTotalSpent,
@@ -491,88 +642,40 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           void addGroupExpenseDb(
             Number(payload.targetId),
             newExpense,
-            null,
+            paidByYou ? user.id : null,
             perPerson,
-            parseDateLabelToKey(payload.dateLabel),
-            payload.note
-          );
+            dateKey,
+            payload.note,
+            {
+              accountId: accountIdNum,
+              paidByName: newExpense.paidBy,
+              isSettlement,
+            }
+          ).then((dbId) => {
+            const realId = String(dbId);
+            setGroups((prev) =>
+              prev.map((g) =>
+                g.id === payload.targetId
+                  ? {
+                      ...g,
+                      expenses: g.expenses.map((e) =>
+                        e.id === newExpense.id ? { ...e, id: realId } : e
+                      ),
+                      entries: g.entries.map((e) =>
+                        e.id === tempEntry.id ? { ...e, id: realId } : e
+                      ),
+                    }
+                  : g
+              )
+            );
+            recordSplitLedgerTx(`gexp:${payload.targetId}:${realId}`);
+          });
+        } else {
+          recordSplitLedgerTx(`gexp:${payload.targetId}:${newExpense.id}`);
         }
       }
-
-      const dateKey = parseDateLabelToKey(payload.dateLabel);
-      const sourceRef = `split:${payload.targetKind}:${payload.targetId}:sp-${stamp}`;
-
-      if (payload.direction === 'owed_to_you') {
-        recordExpenseTransaction({
-          title: `${targetName} · ${payload.title}`,
-          amount: payload.amount,
-          accountId: payload.accountId,
-          skipBalanceUpdate: !payload.accountId,
-          badge: 'Lent',
-          kind: 'lending',
-          emoji: SYSTEM_TX_META.lent.emoji,
-          categoryId: 'lnd-lent',
-          categoryName: 'Lent',
-          categoryColor: SYSTEM_TX_META.lent.color,
-          metaPrefix: 'Lent',
-          note: payload.note,
-          dateKey,
-          sourceRef,
-        });
-      } else if (payload.direction === 'you_owe') {
-        recordIncomeTransaction({
-          title: `${targetName} · ${payload.title}`,
-          amount: payload.amount,
-          accountId: payload.accountId,
-          skipBalanceUpdate: !payload.accountId,
-          badge: 'Borrowed',
-          kind: 'lending',
-          emoji: SYSTEM_TX_META.borrowed.emoji,
-          categoryId: 'lnd-borrowed',
-          categoryName: 'Borrowed',
-          categoryColor: SYSTEM_TX_META.borrowed.color,
-          metaPrefix: 'Borrowed',
-          note: payload.note,
-          dateKey,
-          sourceRef,
-        });
-      } else if (prevBalance < 0) {
-        recordExpenseTransaction({
-          title: `Paid ${targetName}`,
-          amount: payload.amount,
-          accountId: payload.accountId,
-          skipBalanceUpdate: !payload.accountId,
-          badge: 'Settled',
-          kind: 'lending',
-          emoji: SYSTEM_TX_META.settled.emoji,
-          categoryId: 'lnd-settled',
-          categoryName: 'Settled',
-          categoryColor: SYSTEM_TX_META.settled.color,
-          metaPrefix: 'Paid split',
-          note: payload.note,
-          dateKey,
-          sourceRef,
-        });
-      } else {
-        recordIncomeTransaction({
-          title: `Received · ${targetName}`,
-          amount: payload.amount,
-          accountId: payload.accountId,
-          skipBalanceUpdate: !payload.accountId,
-          badge: 'Received',
-          kind: 'lending',
-          emoji: SYSTEM_TX_META.settled.emoji,
-          categoryId: 'lnd-settled',
-          categoryName: 'Settled',
-          categoryColor: SYSTEM_TX_META.settled.color,
-          metaPrefix: 'Received split',
-          note: payload.note,
-          dateKey,
-          sourceRef,
-        });
-      }
     },
-    [friends, groups, recordExpenseTransaction, recordIncomeTransaction]
+    [friends, groups, recordExpenseTransaction, recordIncomeTransaction, user]
   );
 
   const markGroupSettled = useCallback(
@@ -616,7 +719,45 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         )
       );
 
-      if (/^\d+$/.test(groupId)) {
+      const recordSettlementTx = (sourceRef: string) => {
+        if (wasOwedToYou) {
+          recordIncomeTransaction({
+            title: `Received · ${target.name}`,
+            amount,
+            accountId,
+            skipBalanceUpdate: !accountId,
+            badge: 'Settled',
+            kind: 'lending',
+            emoji: SYSTEM_TX_META.settled.emoji,
+            categoryId: 'lnd-settled',
+            categoryName: 'Settled',
+            categoryColor: SYSTEM_TX_META.settled.color,
+            metaPrefix: 'Received split',
+            dateKey: TODAY_DATE_KEY,
+            sourceRef,
+          });
+        } else {
+          recordExpenseTransaction({
+            title: `Paid · ${target.name}`,
+            amount,
+            accountId,
+            skipBalanceUpdate: !accountId,
+            badge: 'Settled',
+            kind: 'lending',
+            emoji: SYSTEM_TX_META.settled.emoji,
+            categoryId: 'lnd-settled',
+            categoryName: 'Settled',
+            categoryColor: SYSTEM_TX_META.settled.color,
+            metaPrefix: 'Paid split',
+            dateKey: TODAY_DATE_KEY,
+            sourceRef,
+          });
+        }
+      };
+
+      if (user && /^\d+$/.test(groupId)) {
+        const accountIdNum =
+          accountId && /^\d+$/.test(accountId) ? Number(accountId) : null;
         void updateGroupStateDb(
           Number(groupId),
           target.totalSpent,
@@ -626,48 +767,36 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         void addGroupExpenseDb(
           Number(groupId),
           settlementExpense,
-          null,
+          wasOwedToYou ? null : user.id,
           0,
-          TODAY_DATE_KEY
-        );
-      }
-
-      const sourceRef = `gexp:${groupId}:${expId}`;
-      if (wasOwedToYou) {
-        recordIncomeTransaction({
-          title: `Received · ${target.name}`,
-          amount,
-          accountId,
-          skipBalanceUpdate: !accountId,
-          badge: 'Settled',
-          kind: 'lending',
-          emoji: SYSTEM_TX_META.settled.emoji,
-          categoryId: 'lnd-settled',
-          categoryName: 'Settled',
-          categoryColor: SYSTEM_TX_META.settled.color,
-          metaPrefix: 'Received split',
-          dateKey: TODAY_DATE_KEY,
-          sourceRef,
+          TODAY_DATE_KEY,
+          undefined,
+          {
+            accountId: accountIdNum,
+            paidByName: settlementExpense.paidBy,
+            isSettlement: true,
+          }
+        ).then((dbId) => {
+          const realId = String(dbId);
+          setGroups((prev) =>
+            prev.map((g) =>
+              g.id === groupId
+                ? {
+                    ...g,
+                    expenses: g.expenses.map((e) =>
+                      e.id === expId ? { ...e, id: realId } : e
+                    ),
+                  }
+                : g
+            )
+          );
+          recordSettlementTx(`gexp:${groupId}:${realId}`);
         });
       } else {
-        recordExpenseTransaction({
-          title: `Paid · ${target.name}`,
-          amount,
-          accountId,
-          skipBalanceUpdate: !accountId,
-          badge: 'Settled',
-          kind: 'lending',
-          emoji: SYSTEM_TX_META.settled.emoji,
-          categoryId: 'lnd-settled',
-          categoryName: 'Settled',
-          categoryColor: SYSTEM_TX_META.settled.color,
-          metaPrefix: 'Paid split',
-          dateKey: TODAY_DATE_KEY,
-          sourceRef,
-        });
+        recordSettlementTx(`gexp:${groupId}:${expId}`);
       }
     },
-    [groups, recordExpenseTransaction, recordIncomeTransaction]
+    [groups, recordExpenseTransaction, recordIncomeTransaction, user]
   );
 
   const deleteGroupExpense = useCallback(
@@ -708,6 +837,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
             balance: nextBalance,
             memberBalances: nextMembers,
             expenses: g.expenses.filter((e) => e.id !== expenseId),
+            entries: g.entries.filter((e) => e.id !== expenseId),
           };
         })
       );
@@ -726,8 +856,9 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
 
       const matchingEntry = targetGroup.entries.find(
         (e) =>
-          e.title === targetExpense.title &&
-          e.dateLabel === targetExpense.dateShort
+          e.id === expenseId ||
+          (e.title === targetExpense.title &&
+            e.dateLabel === targetExpense.dateShort)
       );
       const adjustments: BalanceAdjustment[] = [];
       if (youPaid && matchingEntry?.accountId) {
@@ -740,6 +871,218 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
       removeSyncedTransaction(`gexp:${groupId}:${expenseId}`, adjustments);
     },
     [groups, removeSyncedTransaction]
+  );
+
+  const updateGroupExpense = useCallback(
+    (
+      groupId: string,
+      expenseId: string,
+      patch: {
+        amount: number;
+        title?: string;
+        dateLabel?: string;
+        note?: string;
+        accountId?: string;
+      }
+    ) => {
+      const targetGroup = groups.find((g) => g.id === groupId);
+      const targetExpense = targetGroup?.expenses.find(
+        (e) => e.id === expenseId
+      );
+      if (!targetGroup || !targetExpense) return;
+
+      const round2 = (v: number) => Math.round(v * 100) / 100;
+      const youPaid = targetExpense.paidBy === 'You';
+      const nextAmount = Math.max(0, round2(patch.amount));
+
+      let nextTotalPaid = targetExpense.totalPaid;
+      let nextShares = targetExpense.shares;
+      let nextYourImpact = targetExpense.yourImpact;
+
+      if (youPaid) {
+        nextTotalPaid = nextAmount;
+        const activeNames = targetExpense.shares
+          .filter((s) => s.amount > 0)
+          .map((s) => s.name);
+        const splitNames =
+          activeNames.length > 0
+            ? activeNames
+            : targetExpense.shares.map((s) => s.name);
+
+        const totalPaise = Math.round(nextAmount * 100);
+        const base =
+          splitNames.length > 0 ? Math.floor(totalPaise / splitNames.length) : 0;
+        const rem = totalPaise - base * splitNames.length;
+        const newShareByName = new Map<string, number>();
+        splitNames.forEach((name, idx) => {
+          newShareByName.set(name, (base + (idx < rem ? 1 : 0)) / 100);
+        });
+
+        nextShares = targetExpense.shares.map((s) => ({
+          ...s,
+          amount: newShareByName.get(s.name) ?? 0,
+        }));
+        const nextYourShare =
+          nextShares.find((s) => s.isYou)?.amount ?? 0;
+        nextYourImpact = round2(nextTotalPaid - nextYourShare);
+      } else {
+        const oldYourShare =
+          targetExpense.shares.find((s) => s.isYou)?.amount ??
+          Math.abs(targetExpense.yourImpact);
+        const deltaYourShare = round2(nextAmount - oldYourShare);
+        nextTotalPaid = Math.max(
+          0,
+          round2(targetExpense.totalPaid + deltaYourShare)
+        );
+        nextShares = targetExpense.shares.map((s) =>
+          s.isYou ? { ...s, amount: nextAmount } : s
+        );
+        nextYourImpact = -nextAmount;
+      }
+
+      const nextMembers = targetGroup.memberBalances.map((m) => {
+        if (youPaid) {
+          const oldShare =
+            targetExpense.shares.find((s) => s.name === m.name)?.amount ?? 0;
+          const newShare =
+            nextShares.find((s) => s.name === m.name)?.amount ?? 0;
+          const delta = round2(newShare - oldShare);
+          return delta !== 0
+            ? { ...m, balance: round2(m.balance + delta) }
+            : m;
+        }
+        if (m.name === targetExpense.paidBy) {
+          const oldYourShare =
+            targetExpense.shares.find((s) => s.isYou)?.amount ??
+            Math.abs(targetExpense.yourImpact);
+          const deltaYourShare = round2(nextAmount - oldYourShare);
+          return deltaYourShare !== 0
+            ? { ...m, balance: round2(m.balance - deltaYourShare) }
+            : m;
+        }
+        return m;
+      });
+
+      const nextTotalSpent = Math.max(
+        0,
+        round2(targetGroup.totalSpent - targetExpense.totalPaid + nextTotalPaid)
+      );
+      const nextBalance = round2(
+        targetGroup.balance - targetExpense.yourImpact + nextYourImpact
+      );
+      const nextTitle = patch.title?.trim() || targetExpense.title;
+      const nextFullDate = patch.dateLabel ?? targetExpense.fullDate;
+      const nextDateShort = patch.dateLabel
+        ? formatShortDate(patch.dateLabel)
+        : targetExpense.dateShort;
+      const nextMonthLabel = patch.dateLabel
+        ? getMonthLabel(patch.dateLabel)
+        : targetExpense.monthLabel;
+
+      const updatedExpense: GroupExpense = {
+        ...targetExpense,
+        title: nextTitle,
+        fullDate: nextFullDate,
+        dateShort: nextDateShort,
+        monthLabel: nextMonthLabel,
+        totalPaid: nextTotalPaid,
+        yourImpact: nextYourImpact,
+        shares: nextShares,
+      };
+
+      setGroups((prev) =>
+        prev.map((g) => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            totalSpent: nextTotalSpent,
+            balance: nextBalance,
+            memberBalances: nextMembers,
+            expenses: g.expenses.map((e) =>
+              e.id === expenseId ? updatedExpense : e
+            ),
+            entries: g.entries.map((entry) =>
+              entry.id === expenseId ||
+              (entry.title === targetExpense.title &&
+                entry.dateLabel === targetExpense.dateShort)
+                ? {
+                    ...entry,
+                    title: nextTitle,
+                    dateLabel: nextDateShort,
+                    amount: Math.abs(nextYourImpact),
+                    direction:
+                      nextYourImpact >= 0 ? 'owed_to_you' : 'you_owe',
+                    accountId: patch.accountId ?? entry.accountId,
+                    note: patch.note ?? entry.note,
+                  }
+                : entry
+            ),
+          };
+        })
+      );
+
+      const nextYourShareVal =
+        nextShares.find((s) => s.isYou)?.amount ?? 0;
+      const nextDateKey = parseDateLabelToKey(nextFullDate);
+
+      if (user && /^\d+$/.test(groupId)) {
+        void updateGroupStateDb(
+          Number(groupId),
+          nextTotalSpent,
+          nextBalance,
+          nextMembers
+        );
+        if (/^\d+$/.test(expenseId)) {
+          void updateGroupExpenseDb(
+            Number(groupId),
+            Number(expenseId),
+            updatedExpense,
+            nextYourShareVal,
+            nextDateKey,
+            patch.note
+          );
+        }
+      }
+
+      const matchingEntry = targetGroup.entries.find(
+        (e) =>
+          e.id === expenseId ||
+          (e.title === targetExpense.title &&
+            e.dateLabel === targetExpense.dateShort)
+      );
+      const effectiveAccountId = patch.accountId ?? matchingEntry?.accountId;
+      if (youPaid && effectiveAccountId && nextTotalPaid !== targetExpense.totalPaid) {
+        adjustAccountBalanceOnly(
+          effectiveAccountId,
+          round2(targetExpense.totalPaid - nextTotalPaid)
+        );
+      }
+      const sourceRef = `gexp:${groupId}:${expenseId}`;
+      if (youPaid) {
+        recordExpenseTransaction({
+          title: `${targetGroup.name} · ${nextTitle}`,
+          amount: nextTotalPaid,
+          accountId: effectiveAccountId,
+          skipBalanceUpdate: true,
+          kind: 'expense',
+          tone: 'expense',
+          emoji: SYSTEM_TX_META.expense.emoji,
+          categoryId: 'exp-misc',
+          categoryName: 'Expense',
+          categoryColor: SYSTEM_TX_META.expense.color,
+          metaPrefix: 'Expense',
+          note: patch.note ?? matchingEntry?.note,
+          dateKey: nextDateKey,
+          sourceRef,
+        });
+      }
+    },
+    [
+      adjustAccountBalanceOnly,
+      groups,
+      recordExpenseTransaction,
+      user,
+    ]
   );
 
   const submitIndividualSplit = useCallback(
@@ -761,53 +1104,105 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           .filter((f) => shareById.has(f.id))
           .map((f) => f.name);
 
-        setFriends((prev) =>
-          prev.map((f, idx) => {
-            const share = shareById.get(f.id);
-            if (!share) return f;
-            const entryData: Omit<SplitEntry, 'id'> = {
-              title: payload.title,
-              dateLabel: shortDate,
-              amount: share,
-              direction: 'owed_to_you',
-              accountId: payload.accountId,
-              note: payload.note,
-            };
-            const nextBal = f.balance + share;
-            if (/^\d+$/.test(f.id)) {
-              void addSplitEntryDb(Number(f.id), entryData, nextBal);
-            }
-            return {
-              ...f,
-              balance: nextBal,
-              lastActivity: `Last activity ${shortDate}`,
-              entries: [{ id: `se-${stamp}-${idx}`, ...entryData }, ...f.entries],
-            };
-          })
-        );
-
         const friendLabel =
           involvedNames.length === 1
             ? involvedNames[0]
             : `${involvedNames.length} friends`;
 
-        recordExpenseTransaction({
-          title: payload.title,
-          amount: payload.totalAmount,
-          accountId: payload.accountId,
-          skipBalanceUpdate: !payload.accountId,
-          badge: 'Split',
-          kind: 'lending',
-          emoji: payload.category?.emoji ?? SYSTEM_TX_META.split.emoji,
-          categoryId: payload.category?.id ?? 'lnd-split',
-          categoryName: payload.category?.name ?? 'Split Bill',
-          categoryColor: payload.category?.color ?? SYSTEM_TX_META.split.color,
-          metaPrefix: `Split with ${friendLabel}`,
-          note: payload.note,
-          personalShare: payload.yourShare > 0 ? payload.yourShare : undefined,
-          dateKey,
-          sourceRef: `split-ind:${stamp}`,
+        const recordIndTx = (sourceRef: string) => {
+          recordExpenseTransaction({
+            title: payload.title,
+            amount: payload.totalAmount,
+            accountId: payload.accountId,
+            skipBalanceUpdate: !payload.accountId,
+            badge: 'Split',
+            kind: 'lending',
+            emoji: payload.category?.emoji ?? SYSTEM_TX_META.split.emoji,
+            categoryId: payload.category?.id ?? 'lnd-split',
+            categoryName: payload.category?.name ?? 'Split Bill',
+            categoryColor: payload.category?.color ?? SYSTEM_TX_META.split.color,
+            metaPrefix: `Split with ${friendLabel}`,
+            note: payload.note,
+            personalShare: payload.yourShare > 0 ? payload.yourShare : undefined,
+            dateKey,
+            sourceRef,
+          });
+        };
+
+        const pendingDbSaves: Promise<{ friendId: string; tempId: string; saved: SplitEntry }>[] = [];
+        const tempEntriesByFriend = new Map<string, { tempId: string; entryData: Omit<SplitEntry, 'id'>; nextBal: number }>();
+
+        friends.forEach((f, idx) => {
+          const share = shareById.get(f.id);
+          if (!share) return;
+          const entryData: Omit<SplitEntry, 'id'> = {
+            title: payload.title,
+            dateLabel: shortDate,
+            amount: share,
+            direction: 'owed_to_you',
+            accountId: payload.accountId,
+            note: payload.note,
+          };
+          const tempId = `se-${stamp}-${idx}`;
+          const nextBal = f.balance + share;
+          tempEntriesByFriend.set(f.id, { tempId, entryData, nextBal });
+          if (user && /^\d+$/.test(f.id)) {
+            pendingDbSaves.push(
+              addSplitEntryDb(Number(f.id), entryData, nextBal).then((saved) => ({
+                friendId: f.id,
+                tempId,
+                saved,
+              }))
+            );
+          }
         });
+
+        setFriends((prev) =>
+          prev.map((f) => {
+            const item = tempEntriesByFriend.get(f.id);
+            if (!item) return f;
+            return {
+              ...f,
+              balance: item.nextBal,
+              lastActivity: `Last activity ${shortDate}`,
+              entries: [{ id: item.tempId, ...item.entryData }, ...f.entries],
+            };
+          })
+        );
+
+        if (pendingDbSaves.length > 0) {
+          void Promise.all(pendingDbSaves).then((results) => {
+            setFriends((prev) =>
+              prev.map((f) => {
+                const match = results.find((r) => r.friendId === f.id);
+                if (!match) return f;
+                return {
+                  ...f,
+                  entries: f.entries.map((e) =>
+                    e.id === match.tempId ? match.saved : e
+                  ),
+                };
+              })
+            );
+            const singleResult = results.length === 1 && shareById.size === 1 ? results[0] : null;
+            recordIndTx(
+              singleResult
+                ? `split:Friend:${singleResult.friendId}:${singleResult.saved.id}`
+                : `split-ind:${stamp}`
+            );
+          });
+        } else {
+          const onlyFriendId =
+            shareById.size === 1 ? Array.from(shareById.keys())[0] : null;
+          const onlyTempId = onlyFriendId
+            ? tempEntriesByFriend.get(onlyFriendId)?.tempId
+            : null;
+          recordIndTx(
+            onlyFriendId && onlyTempId
+              ? `split:Friend:${onlyFriendId}:${onlyTempId}`
+              : `split-ind:${stamp}`
+          );
+        }
       } else {
         const payerId = payload.paidBy;
         const payer = friends.find((f) => f.id === payerId);
@@ -838,30 +1233,50 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
           )
         );
 
-        if (/^\d+$/.test(payerId)) {
-          void addSplitEntryDb(Number(payerId), entryData, nextBal);
-        }
+        const recordOweTx = (resolvedEntryId: string) => {
+          recordExpenseTransaction({
+            title: payload.title,
+            amount: shareToOwe,
+            skipBalanceUpdate: true,
+            badge: 'You owe',
+            kind: 'lending',
+            emoji: payload.category?.emoji ?? SYSTEM_TX_META.borrowed.emoji,
+            categoryId: payload.category?.id ?? 'lnd-borrowed',
+            categoryName: payload.category?.name ?? 'Borrowed',
+            categoryColor:
+              payload.category?.color ?? SYSTEM_TX_META.borrowed.color,
+            metaPrefix: `${payer.name} paid`,
+            note: payload.note,
+            personalShare: shareToOwe > 0 ? shareToOwe : undefined,
+            dateKey,
+            sourceRef: `split:Friend:${payerId}:${resolvedEntryId}`,
+          });
+        };
 
-        recordExpenseTransaction({
-          title: payload.title,
-          amount: shareToOwe,
-          skipBalanceUpdate: true,
-          badge: 'You owe',
-          kind: 'lending',
-          emoji: payload.category?.emoji ?? SYSTEM_TX_META.borrowed.emoji,
-          categoryId: payload.category?.id ?? 'lnd-borrowed',
-          categoryName: payload.category?.name ?? 'Borrowed',
-          categoryColor:
-            payload.category?.color ?? SYSTEM_TX_META.borrowed.color,
-          metaPrefix: `${payer.name} paid`,
-          note: payload.note,
-          personalShare: shareToOwe > 0 ? shareToOwe : undefined,
-          dateKey,
-          sourceRef: `split:Friend:${payerId}:${entryId}`,
-        });
+        if (user && /^\d+$/.test(payerId)) {
+          void addSplitEntryDb(Number(payerId), entryData, nextBal).then(
+            (savedEntry) => {
+              setFriends((prev) =>
+                prev.map((f) =>
+                  f.id === payerId
+                    ? {
+                        ...f,
+                        entries: f.entries.map((e) =>
+                          e.id === entryId ? savedEntry : e
+                        ),
+                      }
+                    : f
+                )
+              );
+              recordOweTx(savedEntry.id);
+            }
+          );
+        } else {
+          recordOweTx(entryId);
+        }
       }
     },
-    [friends, recordExpenseTransaction]
+    [friends, recordExpenseTransaction, user]
   );
 
   const submitGroupSplit = useCallback(
@@ -916,7 +1331,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
       };
 
       const summaryEntry: SplitEntry = {
-        id: `se-${stamp}`,
+        id: expenseId,
         title: payload.title,
         dateLabel: shortDate,
         amount: Math.abs(yourImpact),
@@ -960,67 +1375,74 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         )
       );
 
-      if (/^\d+$/.test(payload.groupId)) {
+      const recordGroupTx = (resolvedExpenseId: string) => {
+        if (!youPaid) return;
+        const sourceRef = `gexp:${target.id}:${resolvedExpenseId}`;
+        recordExpenseTransaction({
+          title: `${target.name} · ${payload.title}`,
+          amount: payload.totalAmount,
+          accountId: payload.accountId,
+          skipBalanceUpdate: !payload.accountId,
+          kind: 'expense',
+          tone: 'expense',
+          emoji: payload.category?.emoji ?? SYSTEM_TX_META.expense.emoji,
+          categoryId: payload.category?.id ?? 'exp-misc',
+          categoryName: payload.category?.name ?? 'Expense',
+          categoryColor: payload.category?.color ?? SYSTEM_TX_META.expense.color,
+          metaPrefix: payload.paymentMode ?? 'Expense',
+          note: payload.note,
+          dateKey,
+          sourceRef,
+        });
+      };
+
+      if (user && /^\d+$/.test(payload.groupId)) {
+        const accountIdNum =
+          payload.accountId && /^\d+$/.test(payload.accountId)
+            ? Number(payload.accountId)
+            : null;
         void updateGroupStateDb(
           Number(payload.groupId),
           nextTotalSpent,
           nextBalance,
           nextMembers
         );
-        const payerFriendNum =
-          !youPaid && /^\d+$/.test(payload.paidBy)
-            ? Number(payload.paidBy)
-            : null;
         void addGroupExpenseDb(
           Number(payload.groupId),
           newExpense,
-          payerFriendNum,
+          youPaid ? user.id : null,
           payload.yourShare,
           dateKey,
-          payload.note
-        );
-      }
-
-      const sourceRef = `gexp:${target.id}:${expenseId}`;
-      if (youPaid) {
-        recordExpenseTransaction({
-          title: `${target.name} · ${payload.title}`,
-          amount: payload.totalAmount,
-          accountId: payload.accountId,
-          skipBalanceUpdate: !payload.accountId,
-          badge: 'Split',
-          kind: 'lending',
-          emoji: payload.category?.emoji ?? SYSTEM_TX_META.split.emoji,
-          categoryId: payload.category?.id ?? 'lnd-split',
-          categoryName: payload.category?.name ?? 'Split Bill',
-          categoryColor: payload.category?.color ?? SYSTEM_TX_META.split.color,
-          metaPrefix: 'Group split',
-          note: payload.note,
-          personalShare: payload.yourShare > 0 ? payload.yourShare : undefined,
-          dateKey,
-          sourceRef,
+          payload.note,
+          {
+            accountId: accountIdNum,
+            paidByName: newExpense.paidBy,
+            isSettlement: false,
+          }
+        ).then((dbId) => {
+          const realId = String(dbId);
+          setGroups((prev) =>
+            prev.map((g) =>
+              g.id === payload.groupId
+                ? {
+                    ...g,
+                    expenses: g.expenses.map((e) =>
+                      e.id === expenseId ? { ...e, id: realId } : e
+                    ),
+                    entries: g.entries.map((e) =>
+                      e.id === summaryEntry.id ? { ...e, id: realId } : e
+                    ),
+                  }
+                : g
+            )
+          );
+          recordGroupTx(realId);
         });
-      } else if (payload.yourShare > 0) {
-        recordExpenseTransaction({
-          title: `${target.name} · ${payload.title}`,
-          amount: payload.yourShare,
-          skipBalanceUpdate: true,
-          badge: 'You owe',
-          kind: 'lending',
-          emoji: payload.category?.emoji ?? SYSTEM_TX_META.borrowed.emoji,
-          categoryId: payload.category?.id ?? 'lnd-borrowed',
-          categoryName: payload.category?.name ?? 'Borrowed',
-          categoryColor:
-            payload.category?.color ?? SYSTEM_TX_META.borrowed.color,
-          metaPrefix: `${payerMember?.name ?? 'Member'} paid`,
-          note: payload.note,
-          personalShare: payload.yourShare,
-          dateKey,
-          sourceRef,
-        });
+      } else {
+        recordGroupTx(expenseId);
       }
     },
-    [groups, recordExpenseTransaction]
+    [groups, recordExpenseTransaction, user]
   );
 
   return (
@@ -1041,6 +1463,7 @@ export function LendingProvider({ children }: { children: React.ReactNode }) {
         submitGroupSplit,
         markGroupSettled,
         deleteGroupExpense,
+        updateGroupExpense,
       }}
     >
       {children}

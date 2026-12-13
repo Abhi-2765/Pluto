@@ -126,7 +126,11 @@ export function AddTransactionModal({
     removeSyncedTransaction,
   } = useAccounts();
   const { investments, createHolding, addHoldingTransaction } = useInvestments();
-  const { friends, addFriend, submitSplit } = useLending();
+  const {
+    friends,
+    addFriend,
+    submitSplit,
+  } = useLending();
   const { budgets, recordBudgetSpend } = usePlan();
   const { addCardSpend } = useCreditCards();
 
@@ -285,15 +289,26 @@ export function AddTransactionModal({
   const numericAmount = parseRuledAmount(amount);
   const accentColor = category?.color ?? getCategoryAccentColor(txType);
 
-  const canSave = useMemo(() => {
-    if (!numericAmount || numericAmount <= 0) return false;
-    if (txType !== 'Transfer' && category === null && !editingTx) return false;
-    if (txType === 'Income' && !source.trim()) return false;
-    if ((txType === 'Lent' || txType === 'Borrowed') && !person.trim()) {
-      return false;
+  const validationHint = useMemo(() => {
+    if (!numericAmount || numericAmount <= 0) {
+      return 'Enter an amount greater than ₹0';
     }
-    if (txType === 'Transfer' && account === toAccount) return false;
-    return true;
+    if (txType !== 'Transfer' && category === null && !editingTx) {
+      return 'Select a category';
+    }
+    if (txType === 'Income' && !source.trim()) {
+      return 'Enter an income source';
+    }
+    if ((txType === 'Lent' || txType === 'Borrowed') && !person.trim()) {
+      return 'Enter a person name';
+    }
+    if (txType === 'Transfer' && accounts.length < 2) {
+      return 'Add at least two accounts to transfer';
+    }
+    if (txType === 'Transfer' && account === toAccount) {
+      return 'Choose different From and To accounts';
+    }
+    return null;
   }, [
     numericAmount,
     txType,
@@ -301,9 +316,12 @@ export function AddTransactionModal({
     editingTx,
     source,
     person,
+    accounts.length,
     account,
     toAccount,
   ]);
+
+  const canSave = validationHint === null;
 
   const handleSelectCategory = (cat: CategoryItem) => {
     void Haptics.selectionAsync();
@@ -730,6 +748,9 @@ export function AddTransactionModal({
                 <Pressable
                   key={cat.id}
                   onPress={() => handleSelectCategory(cat)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select ${cat.name} category`}
+                  accessibilityState={{ selected: isSelected }}
                   style={({ pressed }) => [
                     styles.catRailItem,
                     pressed && styles.pressed,
@@ -948,13 +969,18 @@ export function AddTransactionModal({
         placeholder="Optional note"
       />
 
-      {/* Attachments */}
+      {/* Attachments (session note count only) */}
       <View style={styles.ruleRow}>
         <Text style={styles.ruleLabel}>Attachments</Text>
         <View style={styles.attachWrap}>
-          <Pressable onPress={handleAttachReceipt} style={styles.attachBtn}>
+          <Pressable
+            onPress={handleAttachReceipt}
+            accessibilityRole="button"
+            accessibilityLabel="Add receipt note"
+            style={styles.attachBtn}
+          >
             <Paperclip size={15} color="#9A9A9A" strokeWidth={1.75} />
-            <Text style={styles.attachText}>Add receipt</Text>
+            <Text style={styles.attachText}>Add receipt (note only)</Text>
           </Pressable>
           {receipts.map((file, idx) => (
             <Pressable
@@ -962,6 +988,9 @@ export function AddTransactionModal({
               onPress={() =>
                 setReceipts((prev) => prev.filter((_, i) => i !== idx))
               }
+              accessibilityRole="button"
+              accessibilityLabel={`Remove ${file}`}
+              hitSlop={8}
               style={styles.thumb}
             >
               <FileText
@@ -974,6 +1003,10 @@ export function AddTransactionModal({
         </View>
       </View>
       <Divider />
+
+      {!canSave && validationHint ? (
+        <Text style={styles.validationHint}>{validationHint}</Text>
+      ) : null}
 
       <SheetSaveButton
         label={editingTx ? 'Update transaction' : 'Save transaction'}
@@ -1091,6 +1124,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#080808',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  validationHint: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: PlutoTheme.typography.caption.fontSize,
+    color: PlutoTheme.colors.amber,
+    textAlign: 'center',
+    marginTop: 10,
   },
   deleteBtn: {
     minHeight: PlutoTheme.spacing.minTouchTarget,

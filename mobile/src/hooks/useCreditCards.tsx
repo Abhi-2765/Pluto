@@ -72,7 +72,18 @@ export function CreditCardsProvider({
 
   const createCard = useCallback(
     (input: CreditCardInput) => {
-      if (!user) return;
+      if (
+        !user ||
+        !input.name.trim() ||
+        !(input.limit > 0) ||
+        input.billingDay < 1 ||
+        input.billingDay > 31 ||
+        input.dueDay < 1 ||
+        input.dueDay > 31 ||
+        input.outstanding < 0
+      ) {
+        return;
+      }
       void createCreditCardDb(user.id, input).then((created) => {
         setCards((prev) => [created, ...prev]);
       });
@@ -82,6 +93,17 @@ export function CreditCardsProvider({
 
   const updateCard = useCallback(
     (id: string, input: CreditCardInput) => {
+      if (
+        !input.name.trim() ||
+        !(input.limit > 0) ||
+        input.billingDay < 1 ||
+        input.billingDay > 31 ||
+        input.dueDay < 1 ||
+        input.dueDay > 31 ||
+        input.outstanding < 0
+      ) {
+        return;
+      }
       setCards((prev) =>
         prev.map((item) => (item.id === id ? { ...item, ...input } : item))
       );
@@ -110,7 +132,10 @@ export function CreditCardsProvider({
       setCards((prev) =>
         prev.map((item) =>
           item.id === targetId
-            ? { ...item, outstanding: item.outstanding + absAmount }
+            ? {
+                ...item,
+                outstanding: Math.round((item.outstanding + absAmount) * 100) / 100,
+              }
             : item
         )
       );
@@ -130,7 +155,13 @@ export function CreditCardsProvider({
       setCards((prev) =>
         prev.map((item) =>
           item.id === cardId
-            ? { ...item, outstanding: Math.max(0, item.outstanding - absAmount) }
+            ? {
+                ...item,
+                outstanding: Math.max(
+                  0,
+                  Math.round((item.outstanding - absAmount) * 100) / 100
+                ),
+              }
             : item
         )
       );
@@ -145,23 +176,29 @@ export function CreditCardsProvider({
         adjustAccountBalanceOnly(matchedAcc.id, -absAmount);
       }
 
-      upsertSyncedTransaction({
-        id: `ccpay-${Date.now()}`,
-        title: `${targetCard.name} Bill`,
-        meta: matchedAcc
-          ? `Card Payment · ${matchedAcc.name}`
-          : 'Card Payment',
-        amount: absAmount,
-        tone: 'transfer',
-        emoji: SYSTEM_TX_META.cardPay.emoji,
-        categoryId: 'trf-card-pay',
-        categoryName: 'Card Payment',
-        categoryColor: SYSTEM_TX_META.cardPay.color,
-        badge: 'Card Bill',
-        kind: 'transfer',
-        dateKey: dateKey ?? TODAY_DATE_KEY,
-        accountId: matchedAcc?.id,
-      });
+      upsertSyncedTransaction(
+        {
+          id: `ccpay-${Date.now()}`,
+          title: `${targetCard.name} Bill`,
+          meta: matchedAcc
+            ? `Card Payment · ${matchedAcc.name}`
+            : 'Card Payment',
+          amount: absAmount,
+          tone: 'transfer',
+          emoji: SYSTEM_TX_META.cardPay.emoji,
+          categoryId: 'trf-card-pay',
+          categoryName: 'Card Payment',
+          categoryColor: SYSTEM_TX_META.cardPay.color,
+          badge: 'Card Bill',
+          kind: 'transfer',
+          dateKey: dateKey ?? TODAY_DATE_KEY,
+          accountId: matchedAcc?.id,
+        },
+        undefined,
+        {
+          creditCardId: /^\d+$/.test(cardId) ? Number(cardId) : undefined,
+        }
+      );
     },
     [cards, accounts, adjustAccountBalanceOnly, upsertSyncedTransaction, user]
   );

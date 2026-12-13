@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,54 +10,97 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react-native';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
-
-import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import {
-  AddTransactionModal,
-  resolveTxModalType,
-} from '@/components/transactions/AddTransactionModal';
+  ArrowLeft,
+  Calendar,
+  Landmark,
+  Layers,
+  Lock,
+  Pencil,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import {
+  CompactGlossyFooter,
+  GlossDarkBox,
+} from '@/components/add/GlossyAddPrimitives';
+import {
+  TransactionForm,
+  type TxKind,
+} from '@/components/add/TransactionForm';
 import { AmountText } from '@/components/ui/AmountText';
 import {
-  CategoryBadge,
+  CategoryIcon,
   getCategoryAccentColor,
 } from '@/components/ui/CategoryIcon';
 import { formatCalendarDate } from '@/components/ui/DatePickerField';
-import { Divider } from '@/components/ui/Divider';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { GlassCard } from '@/components/ui/GlassCard';
-import { SYSTEM_TX_META } from '@/utils/categories';
 import { useAccounts } from '@/hooks/useAccounts';
-import { formatINR, PlutoTheme } from '@/theme/tokens';
+import { PlutoTheme } from '@/theme/tokens';
 import type { ActivityTransaction, TransactionTone } from '@/types/finance';
+import { SYSTEM_TX_META } from '@/utils/categories';
 import { parseDateKey } from '@/utils/ledger';
 
 const TONE_COLOR: Record<TransactionTone, string> = {
-  expense: PlutoTheme.colors.red,
-  income: PlutoTheme.colors.green,
+  expense: '#EF4444',
+  income: '#22C55E',
   transfer: PlutoTheme.colors.blue,
   investment: PlutoTheme.colors.gold,
   neutral: PlutoTheme.colors.textSecondary,
 };
 
-const TONE_DEFAULT_EMOJI: Record<TransactionTone, string> = {
-  expense: SYSTEM_TX_META.expense.emoji,
-  income: SYSTEM_TX_META.income.emoji,
-  transfer: SYSTEM_TX_META.transfer.emoji,
-  investment: '📈',
-  neutral: '•',
-};
+function getManagedLocation(tx: ActivityTransaction): string | null {
+  if (
+    tx.sourceRef?.startsWith('gexp:') ||
+    tx.sourceRef?.startsWith('split') ||
+    tx.kind === 'lending'
+  ) {
+    return 'Splits';
+  }
+  if (tx.sourceRef?.startsWith('inv:') || tx.kind === 'investment') {
+    return 'Investments';
+  }
+  if (tx.sourceRef?.startsWith('loan_emi:') || tx.badge === 'EMI') {
+    return 'Loans';
+  }
+  if (
+    tx.id.startsWith('ccpay-') ||
+    tx.categoryId === 'trf-card-pay' ||
+    tx.badge === 'Card Bill'
+  ) {
+    return 'Credit Cards';
+  }
+  return null;
+}
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function resolveEditKind(tx: ActivityTransaction): TxKind {
+  if (tx.kind === 'income' || tx.tone === 'income') return 'Income';
+  if (tx.kind === 'transfer' || tx.tone === 'transfer') return 'Transfer';
+  return 'Expense';
+}
+
+function FormRow({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
   return (
-    <>
-      <View style={styles.detailRow}>
-        <Text style={styles.detailLabel}>{label}</Text>
-        <Text style={styles.detailValue}>{value}</Text>
+    <View style={styles.formRow}>
+      <View style={styles.formRowLeft}>
+        {icon}
+        <Text style={styles.formRowLabel}>{label}</Text>
       </View>
-      <Divider />
-    </>
+      <Text style={styles.formRowValue} numberOfLines={2}>
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -80,36 +124,28 @@ export function TransactionDetailScreen() {
     }
   }, [id]);
 
-  const tx = useMemo<ActivityTransaction | null>(() => {
-    if (!decodedId) return null;
+  const tx = useMemo<ActivityTransaction | undefined>(() => {
+    if (!decodedId) return undefined;
     for (const month of monthTransactions) {
-      for (const group of month.groups) {
-        const found = group.items.find(
-          (item) => item.id === decodedId || item.id === id
-        );
-        if (found) return found;
+      for (const grp of month.groups) {
+        const hit = grp.items.find((item) => item.id === decodedId);
+        if (hit) return hit;
       }
     }
     for (const day of Object.values(dayActivities)) {
-      const found =
-        day.items.find((item) => item.id === decodedId || item.id === id) ??
-        day.more.find((item) => item.id === decodedId || item.id === id);
-      if (found) return found;
+      const hit = day.items.find((item) => item.id === decodedId);
+      if (hit) return hit;
     }
-    return null;
-  }, [decodedId, id, monthTransactions, dayActivities]);
+    return undefined;
+  }, [decodedId, monthTransactions, dayActivities]);
 
-  const handleOpenEdit = () => {
-    void Haptics.selectionAsync();
-    setEditModalOpen(true);
-  };
+  const managedLocation = tx ? getManagedLocation(tx) : null;
 
   const handleDelete = () => {
-    if (!tx) return;
-    void Haptics.selectionAsync();
+    if (!tx || managedLocation) return;
     Alert.alert(
       'Delete transaction',
-      `Remove "${tx.title}"? This will update your ledger and account balance.`,
+      `Remove "${tx.title}"? This will update your account balance.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -120,32 +156,30 @@ export function TransactionDetailScreen() {
               Haptics.NotificationFeedbackType.Success
             );
             const adjustments: { accountId: string; delta: number }[] = [];
-            if (tx.kind !== 'lending') {
-              if (tx.kind === 'transfer') {
-                if (tx.accountId) {
-                  adjustments.push({
-                    accountId: tx.accountId,
-                    delta: Math.abs(tx.amount),
-                  });
-                }
-                if (tx.title.includes(' → ')) {
-                  const rhs = tx.title.split(' → ')[1]?.trim().toLowerCase();
-                  const toAcc = accounts.find(
-                    (a) => a.name.toLowerCase() === rhs
-                  );
-                  if (toAcc) {
-                    adjustments.push({
-                      accountId: toAcc.id,
-                      delta: -Math.abs(tx.amount),
-                    });
-                  }
-                }
-              } else if (tx.accountId) {
+            if (tx.kind === 'transfer') {
+              if (tx.accountId) {
                 adjustments.push({
                   accountId: tx.accountId,
-                  delta: -tx.amount,
+                  delta: Math.abs(tx.amount),
                 });
               }
+              if (tx.title.includes(' → ')) {
+                const rhs = tx.title.split(' → ')[1]?.trim().toLowerCase();
+                const toAcc = accounts.find(
+                  (a) => a.name.toLowerCase() === rhs
+                );
+                if (toAcc) {
+                  adjustments.push({
+                    accountId: toAcc.id,
+                    delta: -Math.abs(tx.amount),
+                  });
+                }
+              }
+            } else if (tx.accountId) {
+              adjustments.push({
+                accountId: tx.accountId,
+                delta: -tx.amount,
+              });
             }
             removeSyncedTransaction(tx.sourceRef ?? tx.id, adjustments);
             router.back();
@@ -155,77 +189,39 @@ export function TransactionDetailScreen() {
     );
   };
 
-  const topBar = (
-    <View style={styles.topBar}>
-      <View style={styles.topBarLeft}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityLabel="Go back"
-          accessibilityRole="button"
-          style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-        >
-          <ArrowLeft
-            size={20}
-            color={PlutoTheme.colors.textPrimary}
-            strokeWidth={1.75}
-          />
-        </Pressable>
-        <Text style={styles.topBarTitle}>TRANSACTION</Text>
-      </View>
-
-      {tx ? (
-        <View style={styles.topBarActions}>
-          <Pressable
-            onPress={handleOpenEdit}
-            accessibilityLabel="Edit transaction"
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-          >
-            <Pencil
-              size={20}
-              color={PlutoTheme.colors.textPrimary}
-              strokeWidth={1.75}
-            />
-          </Pressable>
-          <Pressable
-            onPress={handleDelete}
-            accessibilityLabel="Delete transaction"
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
-          >
-            <Trash2
-              size={20}
-              color={PlutoTheme.colors.red}
-              strokeWidth={1.75}
-            />
-          </Pressable>
-        </View>
-      ) : null}
-    </View>
-  );
-
   if (!tx) {
     return (
-      <ScreenContainer>
-        {topBar}
+      <SafeAreaView edges={['top']} style={styles.root}>
+        <View style={styles.header}>
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
+          >
+            <ArrowLeft size={19} color="#F2F2F2" strokeWidth={2} />
+          </Pressable>
+          <Text style={styles.headerTitle}>Transaction</Text>
+          <View style={styles.headerSpacer} />
+        </View>
         <View style={styles.emptyWrap}>
           <EmptyState
-            emoji="🧾"
-            color={PlutoTheme.colors.textSecondary}
+            iconName="receipt"
             title="Transaction not found"
             subtitle="It may have been deleted."
+            actionLabel="Go back"
+            onAction={() => router.back()}
           />
         </View>
-      </ScreenContainer>
+      </SafeAreaView>
     );
   }
 
-  const modalType = resolveTxModalType(tx);
+  const editKind = resolveEditKind(tx);
   const accentColor =
     tx.categoryColor ??
-    getCategoryAccentColor(modalType) ??
+    getCategoryAccentColor(editKind) ??
     TONE_COLOR[tx.tone];
-  const resolvedEmoji = tx.emoji ?? TONE_DEFAULT_EMOJI[tx.tone];
   const matchedCategory = categories.find(
     (c) =>
       (tx.categoryId && c.id === tx.categoryId) ||
@@ -233,12 +229,11 @@ export function TransactionDetailScreen() {
         c.name.toLowerCase() === tx.categoryName.toLowerCase())
   );
   const dateDisplay = formatCalendarDate(parseDateKey(tx.dateKey));
-
   const matchedAccount = tx.accountId
     ? accounts.find((a) => a.id === tx.accountId)
     : undefined;
 
-  const isTransfer = modalType === 'Transfer' && tx.title.includes(' → ');
+  const isTransfer = editKind === 'Transfer' && tx.title.includes(' → ');
   const [transferFrom, transferTo] = isTransfer
     ? tx.title.split(' → ').map((s) => s.trim())
     : ['', ''];
@@ -247,323 +242,335 @@ export function TransactionDetailScreen() {
     .split(' · ')
     .map((s) => s.trim())
     .filter(Boolean);
-  const accountLabel = matchedAccount?.name ?? (metaParts[1] || undefined);
-  const paymentOrDetail = metaParts[0] || undefined;
+  const accountLabel = matchedAccount?.name ?? metaParts[1];
+  const methodLabel =
+    tx.badge ??
+    (metaParts[0] &&
+    metaParts[0].toLowerCase() !== tx.categoryName?.toLowerCase()
+      ? metaParts[0]
+      : undefined);
+
+  const ctaColor =
+    editKind === 'Income'
+      ? '#22C55E'
+      : editKind === 'Transfer'
+        ? PlutoTheme.colors.blue
+        : '#EF4444';
+  const ctaTextColor = editKind === 'Income' ? '#0A0A0B' : '#FFFFFF';
 
   return (
-    <ScreenContainer>
-      {topBar}
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Hero Card */}
-        <View style={styles.heroWrap}>
-          <Svg
-            width="100%"
-            height="100%"
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          >
-            <Defs>
-              <RadialGradient id="txDetailGlow" cx="24%" cy="32%" r="72%">
-                <Stop offset="0%" stopColor={accentColor} stopOpacity="0.12" />
-                <Stop offset="100%" stopColor={accentColor} stopOpacity="0" />
-              </RadialGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#txDetailGlow)" />
-          </Svg>
-
-          <GlassCard contentStyle={styles.heroCard}>
-            <View style={styles.heroTopRow}>
-              <View style={styles.heroTypeRow}>
-                <CategoryBadge
-                  icon={matchedCategory?.icon}
-                  emoji={resolvedEmoji}
-                  color={
-                    tx.tone === 'investment' || tx.kind === 'investment'
-                      ? PlutoTheme.colors.gold
-                      : accentColor
-                  }
-                  size={36}
-                  emojiSize={18}
-                />
-                <Text style={[styles.heroType, { color: accentColor }]}>
-                  {modalType.toUpperCase()}
-                </Text>
-              </View>
-              <Text style={styles.heroDate}>{dateDisplay}</Text>
-            </View>
-
-            <AmountText
-              amount={tx.amount}
-              showSign={tx.showSign}
-              style={[styles.heroAmount, { color: TONE_COLOR[tx.tone] }]}
-            />
-
-            <Text style={styles.heroTitle} numberOfLines={2}>
-              {isTransfer ? `${transferFrom} → ${transferTo}` : tx.title}
-            </Text>
-          </GlassCard>
-        </View>
-
-        {/* Ruled Details */}
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>DETAILS</Text>
-          <Divider />
-
-          <DetailRow label="TYPE" value={modalType} />
-          <DetailRow label="DATE" value={dateDisplay} />
-
-          {tx.categoryName ? (
-            <DetailRow label="CATEGORY" value={tx.categoryName} />
-          ) : null}
-
-          {isTransfer ? (
-            <>
-              <DetailRow label="FROM" value={transferFrom} />
-              <DetailRow label="TO" value={transferTo} />
-            </>
-          ) : accountLabel ? (
-            <DetailRow label="ACCOUNT" value={accountLabel} />
-          ) : null}
-
-          {paymentOrDetail &&
-          paymentOrDetail.toLowerCase() !== tx.categoryName?.toLowerCase() ? (
-            <DetailRow label="METHOD" value={paymentOrDetail} />
-          ) : null}
-
-          {tx.badge ? <DetailRow label="TAG" value={tx.badge} /> : null}
-
-          {tx.personalShare !== undefined ? (
-            <DetailRow
-              label="YOUR SHARE"
-              value={formatINR(tx.personalShare)}
-            />
-          ) : null}
-        </View>
-
-        {/* Dedicated Notes Section */}
-        {tx.note ? (
-          <View style={styles.section}>
-            <Text style={styles.sectionLabel}>NOTES</Text>
-            <Divider />
-            <View style={styles.noteBox}>
-              <Text style={styles.noteText}>{tx.note}</Text>
-            </View>
-            <Divider />
-          </View>
-        ) : null}
-
-        {/* Actions */}
-        <View style={styles.actions}>
-          <Pressable
-            onPress={handleOpenEdit}
-            accessibilityRole="button"
-            accessibilityLabel="Edit transaction"
-            style={({ pressed }) => [
-              styles.editBtn,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Pencil
-              size={17}
-              color={PlutoTheme.colors.textOnGreen}
-              strokeWidth={2}
-            />
-            <Text style={styles.editBtnText}>Edit transaction</Text>
-          </Pressable>
-
+    <SafeAreaView edges={['top']} style={styles.root}>
+      {/* Header matching AddScreen */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.back()}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
+        >
+          <ArrowLeft size={19} color="#F2F2F2" strokeWidth={2} />
+        </Pressable>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {editKind}
+        </Text>
+        {!managedLocation ? (
           <Pressable
             onPress={handleDelete}
             accessibilityRole="button"
             accessibilityLabel="Delete transaction"
-            style={({ pressed }) => [
-              styles.deleteBtn,
-              pressed && styles.pressed,
-            ]}
+            style={({ pressed }) => [styles.circleBtn, pressed && styles.pressed]}
           >
-            <Trash2
-              size={17}
-              color={PlutoTheme.colors.red}
-              strokeWidth={1.75}
-            />
-            <Text style={styles.deleteBtnText}>Delete transaction</Text>
+            <Trash2 size={18} color={PlutoTheme.colors.red} strokeWidth={1.9} />
           </Pressable>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
+      </View>
+
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Hero Row matching TransactionForm */}
+        <View style={styles.amountRow}>
+          <GlossDarkBox borderRadius={20} style={styles.catSquare}>
+            <CategoryIcon
+              categoryId={matchedCategory?.id ?? tx.categoryId}
+              name={matchedCategory?.icon}
+              emoji={tx.emoji ?? SYSTEM_TX_META.expense.emoji}
+              size={34}
+              color={accentColor}
+            />
+          </GlossDarkBox>
+
+          <View style={styles.amountWrap}>
+            <AmountText
+              amount={tx.amount}
+              showSign={tx.showSign}
+              style={[styles.amountText, { color: TONE_COLOR[tx.tone] }]}
+            />
+            <Text style={styles.titleSub} numberOfLines={1}>
+              {isTransfer ? `${transferFrom} → ${transferTo}` : tx.title}
+            </Text>
+          </View>
         </View>
+
+        {/* Hairline Form Rows */}
+        <View style={styles.rowsWrap}>
+          {tx.categoryName ? (
+            <FormRow
+              icon={<Layers size={18} color="#8A8A8F" strokeWidth={1.75} />}
+              label="Category"
+              value={tx.categoryName}
+            />
+          ) : null}
+
+          <FormRow
+            icon={<Calendar size={18} color="#8A8A8F" strokeWidth={1.75} />}
+            label="Date"
+            value={dateDisplay}
+          />
+
+          {isTransfer ? (
+            <>
+              <FormRow
+                icon={<Landmark size={18} color="#8A8A8F" strokeWidth={1.75} />}
+                label="From"
+                value={transferFrom}
+              />
+              <FormRow
+                icon={<Landmark size={18} color="#8A8A8F" strokeWidth={1.75} />}
+                label="To"
+                value={transferTo}
+              />
+            </>
+          ) : accountLabel ? (
+            <FormRow
+              icon={<Landmark size={18} color="#8A8A8F" strokeWidth={1.75} />}
+              label="Account"
+              value={accountLabel}
+            />
+          ) : null}
+
+          {methodLabel ? (
+            <FormRow
+              icon={<Zap size={18} color="#8A8A8F" strokeWidth={1.75} />}
+              label="Method"
+              value={methodLabel}
+            />
+          ) : null}
+
+          {tx.note ? (
+            <FormRow
+              icon={<Pencil size={18} color="#8A8A8F" strokeWidth={1.75} />}
+              label="Note"
+              value={tx.note}
+            />
+          ) : null}
+        </View>
+
+        {managedLocation ? (
+          <View style={styles.managedBanner}>
+            <Lock size={15} color="#8E8E93" strokeWidth={1.8} />
+            <Text style={styles.managedText}>
+              Managed in {managedLocation} — edit or delete there.
+            </Text>
+          </View>
+        ) : null}
       </ScrollView>
 
-      <AddTransactionModal
+      {!managedLocation ? (
+        <CompactGlossyFooter
+          label="Edit transaction"
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setEditModalOpen(true);
+          }}
+          accentColor={ctaColor}
+          textColor={ctaTextColor}
+        />
+      ) : null}
+
+      {/* Edit Modal using the exact TransactionForm template */}
+      <Modal
         visible={editModalOpen}
-        editingTx={tx}
-        onClose={() => setEditModalOpen(false)}
-        onDeleted={() => router.back()}
-      />
-    </ScreenContainer>
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setEditModalOpen(false)}
+      >
+        <SafeAreaView edges={['top']} style={styles.root}>
+          <View style={styles.editHeader}>
+            <Text style={styles.editHeaderTitle}>
+              {`Edit ${editKind.toLowerCase()}`}
+            </Text>
+            <Pressable
+              onPress={() => setEditModalOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close edit"
+              style={({ pressed }) => [
+                styles.circleBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <X size={20} color="#F2F2F2" strokeWidth={2} />
+            </Pressable>
+          </View>
+          <TransactionForm
+            initialMode={editKind}
+            editingTx={tx}
+            onSuccess={() => {
+              void Haptics.notificationAsync(
+                Haptics.NotificationFeedbackType.Success
+              );
+              setEditModalOpen(false);
+            }}
+          />
+        </SafeAreaView>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  topBar: {
-    height: 56,
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
+  root: {
+    flex: 1,
+    backgroundColor: '#0A0A0B',
+  },
+  flex: {
+    flex: 1,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: PlutoTheme.colors.hairline,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
   },
-  topBarLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  headerTitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontSize: 18,
+    color: '#F2F2F2',
   },
-  topBarActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  headerSpacer: {
+    width: 38,
   },
-  iconBtn: {
-    width: PlutoTheme.spacing.minTouchTarget,
-    height: PlutoTheme.spacing.minTouchTarget,
+  circleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#161618',
+    borderWidth: 1,
+    borderColor: '#26262A',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  topBarTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 13,
-    letterSpacing: 1.4,
-    color: PlutoTheme.colors.textPrimary,
   },
   emptyWrap: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
   },
   scrollContent: {
-    paddingHorizontal: PlutoTheme.spacing.screenPadding,
-    paddingTop: PlutoTheme.spacing.lg,
-    paddingBottom: 64,
-    gap: 28,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
-  heroWrap: {
-    position: 'relative',
-    borderRadius: PlutoTheme.radii.glass,
-    overflow: 'hidden',
-  },
-  heroCard: {
-    gap: 10,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  heroTypeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  heroType: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
-    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
-  },
-  heroDate: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.caption.fontSize,
-    color: PlutoTheme.colors.textSecondary,
-  },
-  heroAmount: {
-    fontFamily: PlutoTheme.typography.fontFamily.bold,
-    fontSize: PlutoTheme.typography.hero.fontSize,
-    lineHeight: PlutoTheme.typography.hero.lineHeight,
-    letterSpacing: PlutoTheme.typography.hero.letterSpacing,
-    marginTop: 4,
-  },
-  heroTitle: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.25,
-    color: PlutoTheme.colors.textPrimary,
-  },
-  section: {
-    gap: 0,
-  },
-  sectionLabel: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
-    lineHeight: PlutoTheme.typography.sectionLabel.lineHeight,
-    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
-    color: PlutoTheme.colors.textSecondary,
-    marginBottom: 10,
-  },
-  detailRow: {
-    minHeight: 52,
+  amountRow: {
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,
-    paddingVertical: 12,
+    marginBottom: 24,
   },
-  detailLabel: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: PlutoTheme.typography.sectionLabel.fontSize,
-    letterSpacing: PlutoTheme.typography.sectionLabel.letterSpacing,
-    color: PlutoTheme.colors.textSecondary,
-    flexShrink: 0,
+  catSquare: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  detailValue: {
-    fontFamily: PlutoTheme.typography.fontFamily.medium,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    color: PlutoTheme.colors.textPrimary,
-    textAlign: 'right',
+  amountWrap: {
     flex: 1,
+    alignItems: 'flex-end',
+    gap: 4,
   },
-  noteBox: {
-    paddingVertical: 14,
-  },
-  noteText: {
+  amountText: {
     fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.body.fontSize,
-    lineHeight: 22,
-    color: PlutoTheme.colors.textPrimary,
+    fontSize: 48,
+    lineHeight: 54,
+    letterSpacing: -1.4,
+    fontVariant: ['tabular-nums'],
   },
-  actions: {
-    gap: 12,
-    marginTop: 4,
+  titleSub: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 14,
+    color: '#8E8E93',
+    textAlign: 'right',
   },
-  editBtn: {
-    minHeight: PlutoTheme.spacing.minTouchTarget,
-    borderRadius: 12,
-    backgroundColor: PlutoTheme.colors.green,
+  rowsWrap: {
+    borderTopWidth: 1,
+    borderTopColor: '#1F1F22',
+  },
+  formRow: {
+    minHeight: 56,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1F1F22',
   },
-  editBtnText: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+  formRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  formRowLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: 15,
-    color: PlutoTheme.colors.textOnGreen,
+    color: '#8A8A8F',
   },
-  deleteBtn: {
-    minHeight: PlutoTheme.spacing.minTouchTarget,
+  formRowValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 15,
+    color: '#F2F2F2',
+  },
+  managedBanner: {
+    marginHorizontal: 20,
+    marginTop: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     borderRadius: 12,
+    backgroundColor: '#141416',
     borderWidth: 1,
-    borderColor: 'rgba(255, 77, 77, 0.35)',
-    backgroundColor: 'rgba(255, 77, 77, 0.08)',
+    borderColor: '#232327',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    gap: 10,
   },
-  deleteBtnText: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 15,
-    color: PlutoTheme.colors.red,
+  managedText: {
+    flex: 1,
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 13,
+    color: '#8E8E93',
+  },
+  editHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
+  },
+  editHeaderTitle: {
+    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    color: '#F2F2F2',
   },
   pressed: {
     opacity: 0.72,

@@ -4,11 +4,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Image as ImageIcon, Paperclip, Trash2, X } from 'lucide-react-native';
+import { Image as ImageIcon, Paperclip, Pencil, Receipt, Trash2, Users, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
@@ -20,6 +21,7 @@ import {
 import { AmountText } from '@/components/ui/AmountText';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useLending } from '@/hooks/useLending';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { GroupExpense } from '@/types/finance';
@@ -27,7 +29,7 @@ import type { GroupExpense } from '@/types/finance';
 export function GroupHistoryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { groups, deleteGroupExpense } = useLending();
+  const { groups, deleteGroupExpense, updateGroupExpense } = useLending();
 
   const group = useMemo(
     () => groups.find((g) => g.id === id),
@@ -37,6 +39,9 @@ export function GroupHistoryScreen() {
   const [selectedExpense, setSelectedExpense] = useState<GroupExpense | null>(
     null
   );
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAmount, setEditAmount] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const groupedMonths = useMemo(() => {
@@ -57,6 +62,16 @@ export function GroupHistoryScreen() {
     return (
       <ScreenContainer>
         <DetailTopBar backLabel="Back" />
+        <View style={styles.emptyWrap}>
+          <EmptyState
+            iconName="users-round"
+            color={PlutoTheme.colors.textSecondary}
+            title="Group not found"
+            subtitle="It may have been deleted."
+            actionLabel="Back to Ledger"
+            onAction={() => router.back()}
+          />
+        </View>
       </ScreenContainer>
     );
   }
@@ -76,9 +91,11 @@ export function GroupHistoryScreen() {
         ]}
       >
         {groupedMonths.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>No group splits logged yet.</Text>
-          </View>
+          <EmptyState
+            iconName="receipt"
+            title="No group splits yet"
+            subtitle="Splits logged in this group will appear here."
+          />
         ) : (
           groupedMonths.map((section) => (
             <View key={section.monthLabel} style={styles.monthSection}>
@@ -193,8 +210,13 @@ export function GroupHistoryScreen() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => setSelectedExpense(null)}
+                onPress={() => {
+                  setEditing(false);
+                  setSelectedExpense(null);
+                }}
+                accessibilityRole="button"
                 accessibilityLabel="Close"
+                hitSlop={8}
                 style={styles.closeBtn}
               >
                 <X
@@ -206,61 +228,146 @@ export function GroupHistoryScreen() {
             </View>
             <Divider />
 
-            <View style={styles.sharesSection}>
-              <Text style={styles.sharesLabel}>SHARES</Text>
-              {selectedExpense.shares.map((share, idx) => (
-                <View key={`${share.name}-${idx}`}>
-                  <View style={styles.shareRow}>
-                    <Text style={styles.shareName}>{share.name}</Text>
-                    <AmountText
-                      amount={share.amount}
-                      style={[
-                        styles.shareAmount,
-                        {
-                          color: share.isYou
-                            ? PlutoTheme.colors.textSecondary
-                            : PlutoTheme.colors.green,
-                        },
-                      ]}
-                    />
-                  </View>
-                  <Divider />
+            {editing ? (
+              <View style={styles.editSection}>
+                <Text style={styles.sharesLabel}>EDIT SPLIT</Text>
+                <TextInput
+                  value={editTitle}
+                  onChangeText={setEditTitle}
+                  placeholder="Description"
+                  placeholderTextColor={PlutoTheme.colors.textSecondary}
+                  maxLength={60}
+                  style={styles.editInput}
+                />
+                <TextInput
+                  value={editAmount}
+                  onChangeText={(t) => setEditAmount(t.replace(/[^0-9.]/g, ''))}
+                  placeholder="Amount"
+                  placeholderTextColor={PlutoTheme.colors.textSecondary}
+                  keyboardType="decimal-pad"
+                  style={styles.editInput}
+                />
+                <View style={styles.sheetActionRow}>
+                  <Pressable
+                    onPress={() => setEditing(false)}
+                    style={({ pressed }) => [
+                      styles.secondaryBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.secondaryBtnText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      const nextAmt = Number(editAmount);
+                      if (!group || !Number.isFinite(nextAmt) || nextAmt <= 0) {
+                        return;
+                      }
+                      void Haptics.notificationAsync(
+                        Haptics.NotificationFeedbackType.Success
+                      );
+                      updateGroupExpense(group.id, selectedExpense.id, {
+                        amount: nextAmt,
+                        title: editTitle.trim() || selectedExpense.title,
+                      });
+                      setEditing(false);
+                      setSelectedExpense(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.saveBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.saveBtnText}>Save changes</Text>
+                  </Pressable>
                 </View>
-              ))}
-            </View>
-
-            {selectedExpense.attachment ? (
-              <View style={styles.attachRow}>
-                <View style={styles.attachThumb}>
-                  <ImageIcon
-                    size={22}
-                    color={PlutoTheme.colors.textSecondary}
-                    strokeWidth={1.5}
-                  />
-                </View>
-                <Text style={styles.attachName}>
-                  {selectedExpense.attachment}
-                </Text>
               </View>
-            ) : null}
+            ) : (
+              <>
+                <View style={styles.sharesSection}>
+                  <Text style={styles.sharesLabel}>SHARES</Text>
+                  {selectedExpense.shares.map((share, idx) => (
+                    <View key={`${share.name}-${idx}`}>
+                      <View style={styles.shareRow}>
+                        <Text style={styles.shareName}>{share.name}</Text>
+                        <AmountText
+                          amount={share.amount}
+                          style={[
+                            styles.shareAmount,
+                            {
+                              color: share.isYou
+                                ? PlutoTheme.colors.textSecondary
+                                : PlutoTheme.colors.green,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Divider />
+                    </View>
+                  ))}
+                </View>
 
-            <Pressable
-              onPress={() => {
-                void Haptics.selectionAsync();
-                setConfirmDeleteOpen(true);
-              }}
-              style={({ pressed }) => [
-                styles.deleteBtn,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Trash2
-                size={17}
-                color={PlutoTheme.colors.red}
-                strokeWidth={1.75}
-              />
-              <Text style={styles.deleteBtnText}>Delete split</Text>
-            </Pressable>
+                {selectedExpense.attachment ? (
+                  <View style={styles.attachRow}>
+                    <View style={styles.attachThumb}>
+                      <ImageIcon
+                        size={22}
+                        color={PlutoTheme.colors.textSecondary}
+                        strokeWidth={1.5}
+                      />
+                    </View>
+                    <Text style={styles.attachName}>
+                      {selectedExpense.attachment}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.sheetActionRow}>
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      setEditTitle(selectedExpense.title);
+                      setEditAmount(String(selectedExpense.totalPaid));
+                      setEditing(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit split"
+                    style={({ pressed }) => [
+                      styles.editSplitBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Pencil
+                      size={16}
+                      color={PlutoTheme.colors.textPrimary}
+                      strokeWidth={1.75}
+                    />
+                    <Text style={styles.editSplitBtnText}>Edit</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      setConfirmDeleteOpen(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete split"
+                    style={({ pressed }) => [
+                      styles.deleteBtn,
+                      styles.flexBtn,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Trash2
+                      size={17}
+                      color={PlutoTheme.colors.red}
+                      strokeWidth={1.75}
+                    />
+                    <Text style={styles.deleteBtnText}>Delete</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
           </>
         ) : null}
       </GlassBottomSheet>
@@ -328,14 +435,10 @@ const styles = StyleSheet.create({
     color: PlutoTheme.colors.textSecondary,
     flexShrink: 0,
   },
-  emptyBox: {
-    paddingVertical: 40,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: PlutoTheme.typography.secondary.fontSize,
-    color: PlutoTheme.colors.textSecondary,
+  emptyWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: PlutoTheme.spacing.screenPadding,
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -410,6 +513,74 @@ const styles = StyleSheet.create({
     fontFamily: PlutoTheme.typography.fontFamily.regular,
     fontSize: PlutoTheme.typography.secondary.fontSize,
     color: PlutoTheme.colors.textSecondary,
+  },
+  editSection: {
+    marginTop: 18,
+    gap: 10,
+  },
+  editInput: {
+    height: 46,
+    paddingHorizontal: 14,
+    borderRadius: PlutoTheme.radii.sm,
+    backgroundColor: PlutoTheme.colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 15,
+    color: PlutoTheme.colors.textPrimary,
+  },
+  sheetActionRow: {
+    marginTop: 14,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  flexBtn: {
+    flex: 1,
+    marginTop: 0,
+  },
+  editSplitBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: PlutoTheme.radii.sm,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    backgroundColor: PlutoTheme.colors.surfaceRaised,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  editSplitBtnText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 15,
+    color: PlutoTheme.colors.textPrimary,
+  },
+  secondaryBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: PlutoTheme.radii.sm,
+    borderWidth: 1,
+    borderColor: PlutoTheme.colors.hairline,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryBtnText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 15,
+    color: PlutoTheme.colors.textSecondary,
+  },
+  saveBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: PlutoTheme.radii.sm,
+    backgroundColor: PlutoTheme.colors.green,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  saveBtnText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 15,
+    color: PlutoTheme.colors.textOnGreen,
   },
   deleteBtn: {
     minHeight: 52,

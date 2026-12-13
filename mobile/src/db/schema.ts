@@ -1,9 +1,16 @@
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version     INTEGER PRIMARY KEY,
+  app_version TEXT NOT NULL,
+  applied_at  INTEGER NOT NULL,
+  notes       TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -190,6 +197,8 @@ CREATE TABLE IF NOT EXISTS friends (
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   friend_id   INTEGER NULL     REFERENCES users(id) ON DELETE SET NULL,
   name        TEXT    NULL,
+  contact_id  TEXT    NULL,
+  phone       TEXT    NULL,
   is_archived INTEGER NOT NULL DEFAULT 0 CHECK(is_archived IN (0, 1)),
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL,
@@ -235,6 +244,12 @@ CREATE TABLE IF NOT EXISTS group_members (
   PRIMARY KEY (group_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS group_friend_members (
+  group_id  INTEGER NOT NULL REFERENCES friends_group(id) ON DELETE CASCADE,
+  friend_id INTEGER NOT NULL REFERENCES friends(id) ON DELETE CASCADE,
+  PRIMARY KEY (group_id, friend_id)
+);
+
 CREATE TABLE IF NOT EXISTS group_expenses (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   public_id       TEXT    NOT NULL UNIQUE,
@@ -242,6 +257,9 @@ CREATE TABLE IF NOT EXISTS group_expenses (
   category_id     INTEGER NULL     REFERENCES categories(id) ON DELETE SET NULL,
   title           TEXT    NOT NULL,
   paid_by_user_id INTEGER NULL     REFERENCES users(id) ON DELETE SET NULL,
+  paid_by_name    TEXT    NULL,
+  account_id      INTEGER NULL     REFERENCES bank_accounts(id) ON DELETE SET NULL,
+  is_settlement   INTEGER NOT NULL DEFAULT 0 CHECK(is_settlement IN (0, 1)),
   total_paid      INTEGER NOT NULL CHECK(total_paid > 0),
   split_json      TEXT    NOT NULL,
   tx_date         TEXT    NOT NULL,

@@ -7,8 +7,8 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams } from 'expo-router';
-import { Trash2 } from 'lucide-react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Receipt, Trash2, UserRound, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
@@ -20,6 +20,7 @@ import {
 import { AmountText } from '@/components/ui/AmountText';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useLending } from '@/hooks/useLending';
 import { PlutoTheme } from '@/theme/tokens';
@@ -55,7 +56,14 @@ export function FriendHistoryScreen() {
       <ScreenContainer>
         <DetailTopBar backLabel="Back" />
         <View style={styles.emptyWrap}>
-          <Text style={styles.emptyText}>Friend not found</Text>
+          <EmptyState
+            iconName="user-round"
+            color={PlutoTheme.colors.textSecondary}
+            title="Friend not found"
+            subtitle="It may have been deleted."
+            actionLabel="Back to Ledger"
+            onAction={() => router.back()}
+          />
         </View>
       </ScreenContainer>
     );
@@ -84,9 +92,11 @@ export function FriendHistoryScreen() {
         ]}
       >
         {friend.entries.length === 0 ? (
-          <View style={styles.emptyListBox}>
-            <Text style={styles.emptyText}>No splits or settlements yet</Text>
-          </View>
+          <EmptyState
+            iconName="receipt"
+            title="No splits or settlements yet"
+            subtitle="History with this person will appear here."
+          />
         ) : (
           <View>
             {friend.entries.map((entry, idx) => {
@@ -107,6 +117,8 @@ export function FriendHistoryScreen() {
                       void Haptics.selectionAsync();
                       setSelectedEntry(entry);
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${entry.title}`}
                     style={({ pressed }) => [
                       styles.row,
                       pressed && styles.pressed,
@@ -163,10 +175,27 @@ export function FriendHistoryScreen() {
       >
         {selectedEntry ? (
           <>
-            <Text style={styles.sheetTitle}>{selectedEntry.title}</Text>
-            <Text style={styles.sheetDate}>
-              {selectedEntry.dateLabel} · {getDirectionLabel(selectedEntry)}
-            </Text>
+            <View style={styles.sheetHeader}>
+              <View style={styles.sheetHeaderLeft}>
+                <Text style={styles.sheetTitle}>{selectedEntry.title}</Text>
+                <Text style={styles.sheetDate}>
+                  {selectedEntry.dateLabel} · {getDirectionLabel(selectedEntry)}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setSelectedEntry(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={8}
+                style={styles.closeBtn}
+              >
+                <X
+                  size={20}
+                  color={PlutoTheme.colors.textSecondary}
+                  strokeWidth={1.75}
+                />
+              </Pressable>
+            </View>
 
             <View style={styles.sheetAmountBox}>
               <AmountText
@@ -209,6 +238,8 @@ export function FriendHistoryScreen() {
 
             <Pressable
               onPress={() => setConfirmDeleteOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Delete entry"
               style={({ pressed }) => [
                 styles.deleteBtn,
                 pressed && styles.pressed,
@@ -234,17 +265,8 @@ const styles = StyleSheet.create({
   },
   emptyWrap: {
     flex: 1,
-    alignItems: 'center',
     justifyContent: 'center',
-  },
-  emptyListBox: {
-    paddingVertical: 40,
-    alignItems: 'center',
-  },
-  emptyText: {
-    fontFamily: PlutoTheme.typography.fontFamily.regular,
-    fontSize: 14,
-    color: PlutoTheme.colors.textSecondary,
+    paddingHorizontal: PlutoTheme.spacing.screenPadding,
   },
   row: {
     minHeight: 64,
@@ -281,6 +303,22 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.72,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  sheetHeaderLeft: {
+    flex: 1,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -6,
   },
   sheetTitle: {
     fontFamily: PlutoTheme.typography.fontFamily.bold,

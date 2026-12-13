@@ -12,6 +12,8 @@ import type {
 interface DbFriendRow {
   id: number;
   display_name: string;
+  contact_id: string | null;
+  phone: string | null;
   updated_at: number;
 }
 
@@ -39,7 +41,12 @@ function splitRowToDirectionAndImpact(row: DbSplitRow): {
   impact: number;
 } {
   if (row.settled === 1) {
-    return { direction: 'settlement', impact: 0 };
+    // paid_by === 'user' means you paid friend to settle your debt (+impact).
+    // paid_by === 'friend' means friend paid you to settle their debt (-impact).
+    return {
+      direction: 'settlement',
+      impact: row.paid_by === 'user' ? row.amount : -row.amount,
+    };
   }
   if (row.paid_by === 'user') {
     const friendShare = Math.round((row.amount * (100 - row.user_share_pct)) / 100);
@@ -70,7 +77,7 @@ function parseSplitJson(raw: string): Record<string, number> {
 export async function listFriendsDb(userId: number): Promise<LedgerFriend[]> {
   const db = await getDb();
   const friends = await db.getAllAsync<DbFriendRow>(
-    `SELECT f.id, COALESCE(u.name, f.name) AS display_name, f.updated_at
+    `SELECT f.id, COALESCE(u.name, f.name) AS display_name, f.contact_id, f.phone, f.updated_at
      FROM friends f
      LEFT JOIN users u ON u.id = f.friend_id
      WHERE f.user_id = ? AND f.is_archived = 0
@@ -112,6 +119,8 @@ export async function listFriendsDb(userId: number): Promise<LedgerFriend[]> {
     return {
       id: String(f.id),
       name: f.display_name,
+      contactId: f.contact_id ?? undefined,
+      phone: f.phone ?? undefined,
       balance: balanceMap.get(f.id) ?? 0,
       lastActivity: list[0] ? `Last activity ${list[0].dateLabel}` : 'No activity yet',
       entries: list,
@@ -122,11 +131,14 @@ export async function listFriendsDb(userId: number): Promise<LedgerFriend[]> {
 export async function createFriendDb(
   userId: number,
   name: string,
-  linkedUserId?: number | null
+  linkedUserId?: number | null,
+  contactMeta?: { contactId?: string; phone?: string }
 ): Promise<LedgerFriend> {
   const db = await getDb();
   const now = Date.now();
   const cleanName = name.trim();
+  const cleanContactId = contactMeta?.contactId?.trim() || null;
+  const cleanPhone = contactMeta?.phone?.trim() || null;
 
   let displayName = cleanName;
   if (linkedUserId) {
@@ -141,13 +153,15 @@ export async function createFriendDb(
 
   return withUniquePublicId(async (publicId) => {
     const res = await db.runAsync(
-      `INSERT INTO friends (public_id, user_id, friend_id, name, is_archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 0, ?, ?);`,
+      `INSERT INTO friends (public_id, user_id, friend_id, name, contact_id, phone, is_archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?);`,
       [
         publicId,
         userId,
         linkedUserId ?? null,
         linkedUserId ? null : cleanName,
+        cleanContactId,
+        cleanPhone,
         now,
         now,
       ]
@@ -155,6 +169,8 @@ export async function createFriendDb(
     return {
       id: String(res.lastInsertRowId),
       name: displayName,
+      contactId: cleanContactId ?? undefined,
+      phone: cleanPhone ?? undefined,
       balance: 0,
       lastActivity: 'Added today',
       entries: [],
@@ -190,7 +206,8 @@ export async function archiveFriendDb(
 export async function addSplitEntryDb(
   friendId: number,
   entry: Omit<SplitEntry, 'id'>,
-  _nextBalance: number
+  _nextBalance: number,
+  settlementPaidBy?: 'user' | 'friend'
 ): Promise<SplitEntry> {
   const db = await getDb();
   const now = Date.now();
@@ -203,7 +220,11 @@ export async function addSplitEntryDb(
   }
 
   const paidBy: 'user' | 'friend' =
-    entry.direction === 'you_owe' ? 'friend' : 'user';
+    entry.direction === 'you_owe'
+      ? 'friend'
+      : entry.direction === 'settlement'
+        ? settlementPaidBy ?? 'user'
+        : 'user';
   const userSharePct = entry.direction === 'owed_to_you' ? 0 : 100;
   const settled = entry.direction === 'settlement' ? 1 : 0;
 
@@ -276,18 +297,43 @@ export async function listGroupsDb(userId: number): Promise<LedgerGroup[]> {
     [userId]
   );
 
+  const friendMembers = await db.getAllAsync<{
+    group_id: number;
+    friend_id: number;
+    linked_user_id: number | null;
+    name: string;
+  }>(
+    `SELECT gfm.group_id, gfm.friend_id, f.friend_id AS linked_user_id,
+            COALESCE(u.name, f.name) AS name
+     FROM group_friend_members gfm
+     JOIN friends f ON f.id = gfm.friend_id
+     LEFT JOIN users u ON u.id = f.friend_id
+     JOIN friends_group fg ON fg.id = gfm.group_id
+     WHERE fg.is_archived = 0 AND f.is_archived = 0
+       AND EXISTS (
+         SELECT 1 FROM group_members gm2
+         WHERE gm2.group_id = fg.id AND gm2.user_id = ?
+       );`,
+    [userId]
+  );
+
   const expenses = await db.getAllAsync<{
     id: number;
     group_id: number;
     title: string;
     paid_by_user_id: number | null;
+    paid_by_name: string | null;
+    account_id: number | null;
+    is_settlement: number;
     payer_name: string | null;
     total_paid: number;
     split_json: string;
     tx_date: string;
+    note: string | null;
   }>(
-    `SELECT ge.id, ge.group_id, ge.title, ge.paid_by_user_id, u.name AS payer_name,
-            ge.total_paid, ge.split_json, ge.tx_date
+    `SELECT ge.id, ge.group_id, ge.title, ge.paid_by_user_id, ge.paid_by_name,
+            ge.account_id, ge.is_settlement, u.name AS payer_name,
+            ge.total_paid, ge.split_json, ge.tx_date, ge.note
      FROM group_expenses ge
      LEFT JOIN users u ON u.id = ge.paid_by_user_id
      JOIN friends_group fg ON fg.id = ge.group_id
@@ -301,44 +347,128 @@ export async function listGroupsDb(userId: number): Promise<LedgerGroup[]> {
   );
 
   const memberNameById = new Map<string, string>();
-  const membersByGroup = new Map<number, { userId: number; name: string }[]>();
-  for (const m of members) {
-    memberNameById.set(String(m.user_id), m.name);
-    const list = membersByGroup.get(m.group_id) ?? [];
-    list.push({ userId: m.user_id, name: m.name });
-    membersByGroup.set(m.group_id, list);
+  const otherMembersByGroup = new Map<
+    number,
+    { memberId: string; name: string }[]
+  >();
+  const totalMemberCountByGroup = new Map<number, number>();
+
+  for (const g of groups) {
+    const groupFriendRows = friendMembers.filter((fm) => fm.group_id === g.id);
+    const groupUserRows = members.filter((m) => m.group_id === g.id);
+    const linkedUserIds = new Set(
+      groupFriendRows
+        .map((fm) => fm.linked_user_id)
+        .filter((id): id is number => id !== null)
+    );
+
+    const others: { memberId: string; name: string }[] = [];
+    for (const fm of groupFriendRows) {
+      memberNameById.set(String(fm.friend_id), fm.name);
+      others.push({ memberId: String(fm.friend_id), name: fm.name });
+    }
+    for (const m of groupUserRows) {
+      memberNameById.set(String(m.user_id), m.name);
+      if (m.user_id !== userId && !linkedUserIds.has(m.user_id)) {
+        others.push({ memberId: String(m.user_id), name: m.name });
+      }
+    }
+    otherMembersByGroup.set(g.id, others);
+    totalMemberCountByGroup.set(g.id, 1 + others.length);
   }
 
   const expByGroup = new Map<number, GroupExpense[]>();
+  const entryByGroup = new Map<number, SplitEntry[]>();
   const totalSpentByGroup = new Map<number, number>();
   const balanceByGroup = new Map<number, number>();
+  const memberBalancesByGroup = new Map<number, Map<string, number>>();
+
+  // Process newest-first for lists, and oldest-first for running member balances.
+  for (let i = expenses.length - 1; i >= 0; i--) {
+    const e = expenses[i];
+    const pctMap = parseSplitJson(e.split_json);
+    const isSettlement = e.is_settlement === 1 || pctMap._settlement === 1;
+    const paidByYou =
+      e.paid_by_user_id === userId || e.paid_by_name === 'You';
+
+    let memberMap = memberBalancesByGroup.get(e.group_id);
+    if (!memberMap) {
+      memberMap = new Map<string, number>();
+      memberBalancesByGroup.set(e.group_id, memberMap);
+    }
+
+    if (isSettlement) {
+      for (const k of memberMap.keys()) {
+        memberMap.set(k, 0);
+      }
+      continue;
+    }
+
+    const userPct = pctMap[String(userId)] ?? pctMap.you ?? 0;
+    const yourShare = Math.round((e.total_paid * userPct) / 100);
+    const payerName = e.paid_by_name ?? e.payer_name ?? 'Member';
+
+    if (paidByYou) {
+      for (const [key, pct] of Object.entries(pctMap)) {
+        if (key === String(userId) || key === 'you' || key === '_settlement') {
+          continue;
+        }
+        const shareAmt = Math.round((e.total_paid * pct) / 100);
+        const resolvedName = memberNameById.get(key) ?? key;
+        memberMap.set(
+          resolvedName,
+          Math.round(((memberMap.get(resolvedName) ?? 0) + shareAmt) * 100) / 100
+        );
+      }
+    } else if (yourShare > 0) {
+      memberMap.set(
+        payerName,
+        Math.round(((memberMap.get(payerName) ?? 0) - yourShare) * 100) / 100
+      );
+    }
+  }
 
   for (const e of expenses) {
-    totalSpentByGroup.set(
-      e.group_id,
-      (totalSpentByGroup.get(e.group_id) ?? 0) + e.total_paid
-    );
-
     const pctMap = parseSplitJson(e.split_json);
-    const userPct = pctMap[String(userId)] ?? 0;
-    const yourShare = Math.round((e.total_paid * userPct) / 100);
-    const paidByYou = e.paid_by_user_id === userId;
-    const yourImpact = paidByYou ? e.total_paid - yourShare : -yourShare;
-    const involved = userPct > 0 || paidByYou;
+    const isSettlement = e.is_settlement === 1 || pctMap._settlement === 1;
+    const paidByYou =
+      e.paid_by_user_id === userId || e.paid_by_name === 'You';
+
+    let yourImpact = 0;
+    let involved = true;
+    let shares: GroupExpenseShare[] = [];
+    let paidBy = 'You';
+
+    if (isSettlement) {
+      yourImpact = paidByYou ? e.total_paid : -e.total_paid;
+      shares = [{ name: 'You', amount: e.total_paid, isYou: true }];
+      paidBy = paidByYou ? 'You' : e.paid_by_name ?? e.payer_name ?? 'Group';
+    } else {
+      totalSpentByGroup.set(
+        e.group_id,
+        (totalSpentByGroup.get(e.group_id) ?? 0) + e.total_paid
+      );
+      const userPct = pctMap[String(userId)] ?? pctMap.you ?? 0;
+      const yourShare = Math.round((e.total_paid * userPct) / 100);
+      yourImpact = paidByYou ? e.total_paid - yourShare : -yourShare;
+      involved = userPct > 0 || paidByYou;
+      paidBy = paidByYou ? 'You' : e.paid_by_name ?? e.payer_name ?? 'Member';
+      shares = Object.entries(pctMap)
+        .filter(([id]) => id !== '_settlement')
+        .map(([id, pct]) => {
+          const isYou = id === String(userId) || id === 'you';
+          return {
+            name: isYou ? 'You' : memberNameById.get(id) ?? id,
+            amount: Math.round((e.total_paid * pct) / 100),
+            isYou,
+          };
+        });
+    }
 
     balanceByGroup.set(
       e.group_id,
       (balanceByGroup.get(e.group_id) ?? 0) + yourImpact
     );
-
-    const shares: GroupExpenseShare[] = Object.entries(pctMap).map(([id, pct]) => ({
-      name:
-        id === String(userId)
-          ? 'You'
-          : memberNameById.get(id) ?? `User ${id}`,
-      amount: Math.round((e.total_paid * pct) / 100),
-      isYou: id === String(userId),
-    }));
 
     const list = expByGroup.get(e.group_id) ?? [];
     list.push({
@@ -347,35 +477,50 @@ export async function listGroupsDb(userId: number): Promise<LedgerGroup[]> {
       monthLabel: e.tx_date.slice(0, 7),
       dateShort: e.tx_date,
       fullDate: e.tx_date,
-      paidBy: paidByYou ? 'You' : e.payer_name ?? 'Member',
+      paidBy,
       totalPaid: e.total_paid,
       yourImpact,
       involved,
       shares,
     });
     expByGroup.set(e.group_id, list);
+
+    const entries = entryByGroup.get(e.group_id) ?? [];
+    entries.push({
+      id: String(e.id),
+      title: e.title,
+      dateLabel: e.tx_date,
+      amount: Math.abs(yourImpact),
+      direction: isSettlement
+        ? 'settlement'
+        : yourImpact >= 0
+          ? 'owed_to_you'
+          : 'you_owe',
+      accountId: e.account_id ? String(e.account_id) : undefined,
+      note: e.note ?? undefined,
+    });
+    entryByGroup.set(e.group_id, entries);
   }
 
   return groups.map((g) => {
-    const allMembers = membersByGroup.get(g.id) ?? [];
-    const otherMembers: GroupMemberShare[] = allMembers
-      .filter((m) => m.userId !== userId)
-      .map((m) => ({
-        memberId: String(m.userId),
-        name: m.name,
-        balance: 0,
-      }));
+    const others = otherMembersByGroup.get(g.id) ?? [];
+    const memberBalMap = memberBalancesByGroup.get(g.id);
+    const memberBalances: GroupMemberShare[] = others.map((m) => ({
+      memberId: m.memberId,
+      name: m.name,
+      balance: memberBalMap?.get(m.name) ?? 0,
+    }));
     return {
       id: String(g.id),
       name: g.name,
       initials: g.initials,
-      memberCount: Math.max(1, allMembers.length),
-      memberIds: otherMembers.map((m) => m.memberId),
+      memberCount: Math.max(1, totalMemberCountByGroup.get(g.id) ?? 1),
+      memberIds: memberBalances.map((m) => m.memberId),
       totalSpent: totalSpentByGroup.get(g.id) ?? 0,
       balance: balanceByGroup.get(g.id) ?? 0,
-      memberBalances: otherMembers,
+      memberBalances,
       expenses: expByGroup.get(g.id) ?? [],
-      entries: [],
+      entries: entryByGroup.get(g.id) ?? [],
     };
   });
 }
@@ -404,6 +549,10 @@ export async function createGroupDb(
       );
 
       for (const fId of memberFriendIds) {
+        await txn.runAsync(
+          'INSERT OR IGNORE INTO group_friend_members (group_id, friend_id) VALUES (?, ?);',
+          [groupId, fId]
+        );
         const friendRow = await txn.getFirstAsync<{ friend_id: number | null }>(
           'SELECT friend_id FROM friends WHERE id = ? LIMIT 1;',
           [fId]
@@ -418,6 +567,53 @@ export async function createGroupDb(
     });
     return groupId;
   });
+}
+
+export async function renameGroupDb(
+  groupId: number,
+  name: string,
+  initials: string
+): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'UPDATE friends_group SET name = ?, initials = ?, updated_at = ? WHERE id = ?;',
+    [name.trim(), initials, Date.now(), groupId]
+  );
+}
+
+export async function toggleGroupMemberDb(
+  groupId: number,
+  friendId: number,
+  add: boolean
+): Promise<void> {
+  const db = await getDb();
+  const friendRow = await db.getFirstAsync<{ friend_id: number | null }>(
+    'SELECT friend_id FROM friends WHERE id = ? LIMIT 1;',
+    [friendId]
+  );
+  if (add) {
+    await db.runAsync(
+      'INSERT OR IGNORE INTO group_friend_members (group_id, friend_id) VALUES (?, ?);',
+      [groupId, friendId]
+    );
+    if (friendRow?.friend_id) {
+      await db.runAsync(
+        'INSERT OR IGNORE INTO group_members (group_id, user_id) VALUES (?, ?);',
+        [groupId, friendRow.friend_id]
+      );
+    }
+  } else {
+    await db.runAsync(
+      'DELETE FROM group_friend_members WHERE group_id = ? AND friend_id = ?;',
+      [groupId, friendId]
+    );
+    if (friendRow?.friend_id) {
+      await db.runAsync(
+        'DELETE FROM group_members WHERE group_id = ? AND user_id = ?;',
+        [groupId, friendRow.friend_id]
+      );
+    }
+  }
 }
 
 export async function updateGroupStateDb(
@@ -445,17 +641,14 @@ export async function archiveGroupDb(
   );
 }
 
-export async function addGroupExpenseDb(
-  groupId: number,
+function buildSplitPctMap(
   expense: Omit<GroupExpense, 'id'>,
-  paidByUserId: number | null,
   yourShare: number,
-  txDate: string,
-  note?: string
-): Promise<number> {
-  const db = await getDb();
-  const now = Date.now();
-
+  isSettlement?: boolean
+): Record<string, number> {
+  if (isSettlement) {
+    return { _settlement: 1 };
+  }
   const pctMap: Record<string, number> = {};
   if (expense.shares.length > 0 && expense.totalPaid > 0) {
     for (const s of expense.shares) {
@@ -465,18 +658,41 @@ export async function addGroupExpenseDb(
   } else if (expense.totalPaid > 0 && yourShare > 0) {
     pctMap.you = Math.round((yourShare / expense.totalPaid) * 10000) / 100;
   }
+  return pctMap;
+}
+
+export async function addGroupExpenseDb(
+  groupId: number,
+  expense: Omit<GroupExpense, 'id'>,
+  paidByUserId: number | null,
+  yourShare: number,
+  txDate: string,
+  note?: string,
+  options?: {
+    accountId?: number | null;
+    paidByName?: string | null;
+    isSettlement?: boolean;
+  }
+): Promise<number> {
+  const db = await getDb();
+  const now = Date.now();
+  const pctMap = buildSplitPctMap(expense, yourShare, options?.isSettlement);
 
   return withUniquePublicId(async (publicId) => {
     const res = await db.runAsync(
       `INSERT INTO group_expenses (
-         public_id, group_id, title, paid_by_user_id, total_paid,
+         public_id, group_id, title, paid_by_user_id, paid_by_name,
+         account_id, is_settlement, total_paid,
          split_json, tx_date, note, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         publicId,
         groupId,
         expense.title,
         paidByUserId,
+        options?.paidByName ?? expense.paidBy,
+        options?.accountId ?? null,
+        options?.isSettlement ? 1 : 0,
         expense.totalPaid,
         JSON.stringify(pctMap),
         txDate,
@@ -487,6 +703,34 @@ export async function addGroupExpenseDb(
     );
     return res.lastInsertRowId;
   });
+}
+
+export async function updateGroupExpenseDb(
+  groupId: number,
+  expenseId: number,
+  expense: Omit<GroupExpense, 'id'>,
+  yourShare: number,
+  txDate: string,
+  note?: string
+): Promise<void> {
+  const db = await getDb();
+  const pctMap = buildSplitPctMap(expense, yourShare, false);
+  await db.runAsync(
+    `UPDATE group_expenses
+     SET title = ?, total_paid = ?, split_json = ?, tx_date = ?,
+         note = COALESCE(?, note), updated_at = ?
+     WHERE id = ? AND group_id = ?;`,
+    [
+      expense.title,
+      expense.totalPaid,
+      JSON.stringify(pctMap),
+      txDate,
+      note ?? null,
+      Date.now(),
+      expenseId,
+      groupId,
+    ]
+  );
 }
 
 export async function deleteGroupExpenseDb(

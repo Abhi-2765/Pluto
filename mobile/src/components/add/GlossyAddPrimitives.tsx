@@ -240,6 +240,7 @@ export function GlossyDropdown<T extends string>({
   onChange,
   accentColor = PlutoTheme.colors.red,
   variant = 'pill',
+  rowLabel,
   icon,
   style,
   addNewLabel,
@@ -252,6 +253,7 @@ export function GlossyDropdown<T extends string>({
   onChange: (value: T) => void;
   accentColor?: string;
   variant?: 'pill' | 'row';
+  rowLabel?: string;
   icon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   addNewLabel?: string;
@@ -290,17 +292,34 @@ export function GlossyDropdown<T extends string>({
           <View style={styles.dropdownRowInner}>
             <View style={styles.dropdownRowLeft}>
               {icon}
-              <Text
-                style={[
-                  styles.dropdownRowText,
-                  selected && styles.dropdownRowValue,
-                ]}
-                numberOfLines={1}
-              >
-                {selected ? selected.label : placeholder}
-              </Text>
+              {rowLabel ? (
+                <Text style={styles.dropdownRowLabel}>{rowLabel}</Text>
+              ) : (
+                <Text
+                  style={[
+                    styles.dropdownRowText,
+                    selected && styles.dropdownRowValue,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {selected ? selected.label : placeholder}
+                </Text>
+              )}
             </View>
-            <ChevronDown size={18} color="#6B6B70" strokeWidth={1.75} />
+            <View style={styles.dropdownRowRight}>
+              {rowLabel ? (
+                <Text
+                  style={[
+                    styles.dropdownRowRightText,
+                    selected && styles.dropdownRowValue,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {selected ? selected.label : placeholder}
+                </Text>
+              ) : null}
+              <ChevronDown size={18} color="#6B6B70" strokeWidth={1.75} />
+            </View>
           </View>
         )}
       </Pressable>
@@ -784,6 +803,22 @@ const styles = StyleSheet.create({
   dropdownRowText: {
     flex: 1,
     fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 15,
+    color: '#6B6B70',
+  },
+  dropdownRowLabel: {
+    fontFamily: PlutoTheme.typography.fontFamily.regular,
+    fontSize: 15,
+    color: '#8A8A8F',
+  },
+  dropdownRowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: '55%',
+  },
+  dropdownRowRightText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
     fontSize: 15,
     color: '#6B6B70',
   },

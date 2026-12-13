@@ -21,11 +21,13 @@ import {
   type DropdownItem,
   GlossDarkBox,
   GlossyDropdown,
+  VerticalDateRoller,
 } from '@/components/add/GlossyAddPrimitives';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useLoans } from '@/hooks/useLoans';
 import { formatINR, PlutoTheme } from '@/theme/tokens';
 import type { LoanFrequency } from '@/types/finance';
+import { getTodayDate, toDateKey } from '@/utils/ledger';
 
 const LOAN_NEW_PNG = require('../../../assets/icons/loan-new.png');
 const LOAN_EMI_PNG = require('../../../assets/icons/loan-pay-emi.png');
@@ -73,6 +75,7 @@ export function LoanForm({
     () => accounts.find((a) => a.isPrimary)?.id ?? accounts[0]?.id ?? null
   );
   const [note, setNote] = useState('');
+  const [date, setDate] = useState<Date>(() => getTodayDate());
   const [error, setError] = useState<string | null>(null);
 
   const accentColor = mode === 'new-loan' ? '#EF4444' : '#22C55E';
@@ -152,6 +155,7 @@ export function LoanForm({
       loanId: selectedLoanId,
       amount: payAmount,
       accountId: accountId ?? undefined,
+      dateKey: toDateKey(date),
       note: note.trim() || undefined,
     });
     onSuccess();
@@ -209,6 +213,16 @@ export function LoanForm({
         <View style={styles.errorWrap}>
           <ErrorBanner message={error} />
         </View>
+
+        {mode === 'pay-emi' ? (
+          <View style={styles.dateSection}>
+            <VerticalDateRoller
+              value={date}
+              onChange={setDate}
+              accentColor={accentColor}
+            />
+          </View>
+        ) : null}
 
         {/* 50/50 Dropdown Row */}
         <View style={styles.dropdownPairRow}>
@@ -432,6 +446,10 @@ const styles = StyleSheet.create({
   },
   errorWrap: {
     paddingHorizontal: 20,
+  },
+  dateSection: {
+    paddingHorizontal: 20,
+    marginBottom: 14,
   },
   dropdownPairRow: {
     paddingHorizontal: 20,

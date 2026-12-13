@@ -80,12 +80,15 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       if (!budgetName || budgetName === 'None' || amount <= 0) return;
       const absAmount = Math.round(amount * 100) / 100;
       const target = budgets.find((b) => b.name === budgetName);
+      if (!target) return;
       setBudgets((prev) =>
         prev.map((b) =>
-          b.name === budgetName ? { ...b, spent: b.spent + absAmount } : b
+          b.id === target.id
+            ? { ...b, spent: Math.round((b.spent + absAmount) * 100) / 100 }
+            : b
         )
       );
-      if (user && target && /^\d+$/.test(target.id)) {
+      if (user && /^\d+$/.test(target.id)) {
         void addBudgetSpendDb(user.id, Number(target.id), absAmount);
       }
     },
