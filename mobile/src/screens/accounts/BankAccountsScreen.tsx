@@ -18,6 +18,7 @@ import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
 import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useQuickAdd } from '@/hooks/useQuickAdd';
@@ -276,17 +277,11 @@ export function BankAccountsScreen() {
           </View>
 
           {accounts.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Landmark
-                size={20}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-              <Text style={styles.emptyTitle}>No accounts yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Tap the button below to add your first account.
-              </Text>
-            </View>
+            <EmptyState
+              image="account"
+              title="No accounts yet"
+              subtitle="Tap the button below to add your first account."
+            />
           ) : (
             <View>
               {accounts.map((account, index) => (

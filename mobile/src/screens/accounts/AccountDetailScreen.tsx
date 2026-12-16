@@ -9,6 +9,7 @@ import { AccountModal } from '@/components/accounts/AccountModal';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { TransactionRow } from '@/components/finance/TransactionRow';
 import { useAccounts } from '@/hooks/useAccounts';
@@ -196,17 +197,11 @@ export function AccountDetailScreen() {
           <Text style={styles.sectionLabel}>TRANSACTIONS</Text>
 
           {txGroups.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Landmark
-                size={20}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-              <Text style={styles.emptyTitle}>No transactions yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Expenses, income, and transfers using this account will appear here.
-              </Text>
-            </View>
+            <EmptyState
+              image="transaction"
+              title="No transactions yet"
+              subtitle="Expenses, income, and transfers using this account will appear here."
+            />
           ) : (
             <View style={styles.groupsWrap}>
               {txGroups.map((group) => (

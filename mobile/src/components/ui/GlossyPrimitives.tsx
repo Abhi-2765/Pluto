@@ -669,7 +669,7 @@ export function CompactGlossyFooter({
   disabled?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const bottomPad = Math.max(insets.bottom, 12);
+  const bottomPad = Math.max(insets.bottom, 16);
 
   return (
     <Pressable
@@ -682,7 +682,11 @@ export function CompactGlossyFooter({
       accessibilityLabel={label}
       style={({ pressed }) => [
         styles.footerBtn,
-        { backgroundColor: accentColor, paddingBottom: bottomPad },
+        {
+          backgroundColor: accentColor,
+          minHeight: 64 + bottomPad,
+          paddingBottom: bottomPad,
+        },
         disabled && styles.footerDisabled,
         pressed && !disabled && styles.footerPressed,
       ]}
@@ -1034,8 +1038,9 @@ const styles = StyleSheet.create({
   footerBtn: {
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    minHeight: 68,
-    paddingTop: 20,
+    minHeight: 80,
+    paddingTop: 18,
+    paddingHorizontal: 24,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1049,9 +1054,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.45)',
   },
   footerLabel: {
-    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
-    fontSize: 16,
+    fontFamily: PlutoTheme.typography.fontFamily.bold,
+    fontSize: 17,
+    lineHeight: 22,
     letterSpacing: -0.2,
+    textAlign: 'center',
   },
   footerDisabled: {
     opacity: 0.45,

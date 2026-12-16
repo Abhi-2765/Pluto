@@ -543,19 +543,21 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     marginTop: 18,
-    height: 52,
+    height: 56,
     borderRadius: 6,
     backgroundColor: PlutoTheme.colors.green,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 20,
   },
   saveBtnDisabled: {
     opacity: 0.35,
   },
   saveBtnText: {
     fontFamily: PlutoTheme.typography.fontFamily.bold,
-    fontSize: 15,
+    fontSize: 16,
     color: PlutoTheme.colors.textOnGreen,
+    textAlign: 'center',
   },
   deleteBtn: {
     marginTop: 10,

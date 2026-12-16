@@ -13,7 +13,7 @@ app = FastAPI()
 
 app.add_exception_handler(HTTPException, log_http_exception_handler)
 app.middleware("http")(log_requests)
-app.add_middleware(CorrelationIdMiddleware)  # Last = outermost layer (sets ID first)
+app.add_middleware(CorrelationIdMiddleware)
 
 
 @app.get("/")

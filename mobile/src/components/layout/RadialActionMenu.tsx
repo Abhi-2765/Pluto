@@ -355,6 +355,8 @@ function RadialNode({
               source={image}
               style={styles.nodeImage}
               contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
             />
           ) : iconName ? (
             <CategoryIcon name={iconName} size={24} color={color} />

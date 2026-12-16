@@ -13,6 +13,7 @@ import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
 import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { CATEGORY_META_MAP } from '@/theme/visuals';
 import { useInvestments } from '@/hooks/useInvestments';
@@ -125,17 +126,11 @@ export function CategoryHoldingsScreen() {
           </View>
 
           {categoryHoldings.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Icon
-                size={20}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-              <Text style={styles.emptyTitle}>No {categoryName} yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Tap Add above to log your first {categoryName} holding.
-              </Text>
-            </View>
+            <EmptyState
+              image="investment"
+              title={`No ${categoryName} yet`}
+              subtitle={`Tap Add above to log your first ${categoryName} holding.`}
+            />
           ) : (
             <View>
               {categoryHoldings.map((item) => (

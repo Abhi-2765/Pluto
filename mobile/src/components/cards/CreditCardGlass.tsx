@@ -153,6 +153,8 @@ export function CreditCardGlass({ card, onPress }: CreditCardGlassProps) {
                   : styles.networkLogo
               }
               contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={0}
               accessibilityLabel={card.network}
             />
           ) : (

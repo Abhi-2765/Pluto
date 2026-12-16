@@ -1,4 +1,10 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   Modal,
   Pressable,
@@ -10,6 +16,18 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
+import Animated, {
+  type SharedValue,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import {
   ArrowLeft,
   ArrowRight,
@@ -127,6 +145,275 @@ function moveCategoryInType(
   return next;
 }
 
+function reorderCategoryInType(
+  categories: CategoryItem[],
+  type: CategoryType,
+  fromIndex: number,
+  toIndex: number
+): CategoryItem[] {
+  const indices: number[] = [];
+  categories.forEach((item, idx) => {
+    if (item.type === type) indices.push(idx);
+  });
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= indices.length ||
+    toIndex >= indices.length ||
+    fromIndex === toIndex
+  ) {
+    return categories;
+  }
+  const typeItems = indices.map((idx) => categories[idx]);
+  const [moved] = typeItems.splice(fromIndex, 1);
+  typeItems.splice(toIndex, 0, moved);
+  const next = [...categories];
+  indices.forEach((idx, pos) => {
+    next[idx] = typeItems[pos];
+  });
+  return next;
+}
+
+const FOUR_COL_COUNT = 4;
+const FOUR_COL_GAP = 12;
+const LABEL_LINE_OFFSET = 20; // 6px tileOuter gap + 14px single-line label
+
+interface DraggableCategoryTileProps {
+  cat: CategoryItem;
+  index: number;
+  totalCount: number;
+  tileSize: number;
+  colStride: number;
+  rowStride: number;
+  editMode: boolean;
+  isSelected: boolean;
+  isFocused: boolean;
+  accentColor: string;
+  activeIndexSv: SharedValue<number>;
+  hoverIndexSv: SharedValue<number>;
+  translationXSv: SharedValue<number>;
+  translationYSv: SharedValue<number>;
+  onTap: (cat: CategoryItem) => void;
+  onLongPressEnterEdit: (id: string) => void;
+  onDelete: (id: string) => void;
+  onDragStart: () => void;
+  onHapticTick: () => void;
+  onDragEnd: (fromIndex: number, toIndex: number) => void;
+}
+
+function DraggableCategoryTile({
+  cat,
+  index,
+  totalCount,
+  tileSize,
+  colStride,
+  rowStride,
+  editMode,
+  isSelected,
+  isFocused,
+  accentColor,
+  activeIndexSv,
+  hoverIndexSv,
+  translationXSv,
+  translationYSv,
+  onTap,
+  onLongPressEnterEdit,
+  onDelete,
+  onDragStart,
+  onHapticTick,
+  onDragEnd,
+}: DraggableCategoryTileProps) {
+  const canReorder = editMode && totalCount > 1;
+  const tileColor = cat.color || accentColor;
+
+  const panGesture = Gesture.Pan()
+    .enabled(canReorder)
+    .activateAfterLongPress(120)
+    .onStart(() => {
+      activeIndexSv.value = index;
+      hoverIndexSv.value = index;
+      translationXSv.value = 0;
+      translationYSv.value = 0;
+      runOnJS(onDragStart)();
+    })
+    .onUpdate((e) => {
+      translationXSv.value = e.translationX;
+      translationYSv.value = e.translationY;
+      const curCol = index % FOUR_COL_COUNT;
+      const curRow = Math.floor(index / FOUR_COL_COUNT);
+      const maxRow = Math.floor((totalCount - 1) / FOUR_COL_COUNT);
+      const targetCol = Math.max(
+        0,
+        Math.min(
+          FOUR_COL_COUNT - 1,
+          Math.round((curCol * colStride + e.translationX) / colStride)
+        )
+      );
+      const targetRow = Math.max(
+        0,
+        Math.min(
+          maxRow,
+          Math.round((curRow * rowStride + e.translationY) / rowStride)
+        )
+      );
+      const clampedHover = Math.max(
+        0,
+        Math.min(totalCount - 1, targetRow * FOUR_COL_COUNT + targetCol)
+      );
+      if (clampedHover !== hoverIndexSv.value) {
+        hoverIndexSv.value = clampedHover;
+        runOnJS(onHapticTick)();
+      }
+    })
+    .onFinalize(() => {
+      const from = activeIndexSv.value;
+      const to = hoverIndexSv.value;
+      if (from === -1) return;
+      activeIndexSv.value = -1;
+      hoverIndexSv.value = -1;
+      translationXSv.value = 0;
+      translationYSv.value = 0;
+      runOnJS(onDragEnd)(from, to);
+    });
+
+  const tapGesture = Gesture.Tap().onEnd((_e, success) => {
+    if (success && activeIndexSv.value === -1) {
+      runOnJS(onTap)(cat);
+    }
+  });
+
+  const longPressGesture = Gesture.LongPress()
+    .enabled(!editMode)
+    .minDuration(350)
+    .onStart(() => {
+      runOnJS(onLongPressEnterEdit)(cat.id);
+    });
+
+  const composedGesture = editMode
+    ? Gesture.Exclusive(panGesture, tapGesture)
+    : Gesture.Exclusive(longPressGesture, tapGesture);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const activeIdx = activeIndexSv.value;
+    const hoverIdx = hoverIndexSv.value;
+
+    if (activeIdx === index) {
+      return {
+        zIndex: 100,
+        transform: [
+          { translateX: translationXSv.value },
+          { translateY: translationYSv.value },
+          { scale: withSpring(1.06, { damping: 20, stiffness: 300 }) },
+        ],
+      };
+    }
+
+    if (activeIdx === -1) {
+      return {
+        zIndex: 1,
+        transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }],
+      };
+    }
+
+    let targetSlot = index;
+    if (activeIdx < hoverIdx && index > activeIdx && index <= hoverIdx) {
+      targetSlot = index - 1;
+    } else if (activeIdx > hoverIdx && index >= hoverIdx && index < activeIdx) {
+      targetSlot = index + 1;
+    }
+
+    const dx =
+      ((targetSlot % FOUR_COL_COUNT) - (index % FOUR_COL_COUNT)) * colStride;
+    const dy =
+      (Math.floor(targetSlot / FOUR_COL_COUNT) -
+        Math.floor(index / FOUR_COL_COUNT)) *
+      rowStride;
+
+    return {
+      zIndex: 1,
+      transform: [
+        { translateX: withSpring(dx, { damping: 22, stiffness: 280 }) },
+        { translateY: withSpring(dy, { damping: 22, stiffness: 280 }) },
+        { scale: 1 },
+      ],
+    };
+  });
+
+  return (
+    <Animated.View
+      style={[{ width: tileSize, alignItems: 'center' }, animatedStyle]}
+    >
+      <GestureDetector gesture={composedGesture}>
+        <View
+          accessibilityRole="button"
+          accessibilityState={{ selected: isSelected }}
+          accessibilityLabel={cat.name}
+          style={styles.tileOuter}
+        >
+          <View style={styles.squircleWrap}>
+            <GlossDarkBox
+              borderRadius={18}
+              style={[
+                styles.squircleBox,
+                {
+                  width: tileSize,
+                  height: tileSize,
+                },
+                isSelected && styles.squircleSelected,
+                isFocused && styles.squareTileFocused,
+              ]}
+            >
+              <View style={styles.calmIconWrap}>
+                <CategoryIcon
+                  categoryId={cat.id}
+                  name={cat.icon}
+                  emoji={cat.emoji}
+                  color={tileColor}
+                  size={50}
+                />
+              </View>
+            </GlossDarkBox>
+
+            {isSelected ? (
+              <View style={styles.emeraldCheckBadge}>
+                <Check size={11} color="#0A0A0B" strokeWidth={3} />
+              </View>
+            ) : null}
+          </View>
+
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.76}
+            style={[
+              styles.squircleLabel,
+              { width: tileSize },
+              isSelected && styles.squircleLabelSelected,
+            ]}
+          >
+            {cat.name}
+          </Text>
+        </View>
+      </GestureDetector>
+
+      {editMode ? (
+        <Pressable
+          onPress={() => onDelete(cat.id)}
+          hitSlop={6}
+          accessibilityLabel={`Remove ${cat.name}`}
+          style={styles.removeBadge}
+        >
+          <X
+            size={12}
+            color={PlutoTheme.colors.textPrimary}
+            strokeWidth={2.5}
+          />
+        </Pressable>
+      ) : null}
+    </Animated.View>
+  );
+}
+
 interface CategoryModalProps {
   visible: boolean;
   txType: TxModalType;
@@ -170,6 +457,15 @@ export function CategoryModal({
   const [gridSearchOpen, setGridSearchOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [focusedEditId, setFocusedEditId] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const activeIndexSv = useSharedValue(-1);
+  const hoverIndexSv = useSharedValue(-1);
+  const translationXSv = useSharedValue(0);
+  const translationYSv = useSharedValue(0);
+
+  const colStride = fourColTileSize + FOUR_COL_GAP;
+  const rowStride = fourColTileSize + LABEL_LINE_OFFSET + FOUR_COL_GAP;
 
   // Search & group navigation
   const [searchQuery, setSearchQuery] = useState('');
@@ -190,6 +486,9 @@ export function CategoryModal({
       setPendingId(selectedId);
       setEditMode(false);
       setFocusedEditId(null);
+      setIsDragging(false);
+      activeIndexSv.value = -1;
+      hoverIndexSv.value = -1;
       setEditingItemId(null);
       setSearchQuery('');
       setActiveGroup('All');
@@ -282,6 +581,46 @@ export function CategoryModal({
     setFormColor(item.color);
     setViewMode('form');
   };
+
+  const handleDragStart = useCallback(() => {
+    setIsDragging(true);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  }, []);
+
+  const handleHapticTick = useCallback(() => {
+    void Haptics.selectionAsync();
+  }, []);
+
+  const handleDragEnd = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      setIsDragging(false);
+      if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return;
+      onChangeCategories(
+        reorderCategoryInType(categories, categoryType, fromIndex, toIndex)
+      );
+    },
+    [categories, categoryType, onChangeCategories]
+  );
+
+  const handleTileTap = useCallback(
+    (cat: CategoryItem) => {
+      void Haptics.selectionAsync();
+      if (editMode) {
+        setFocusedEditId((prev) => (prev === cat.id ? null : cat.id));
+      } else {
+        setPendingId(cat.id);
+      }
+    },
+    [editMode]
+  );
+
+  const handleLongPressEnterEdit = useCallback((id: string) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setGridSearchOpen(false);
+    setSearchQuery('');
+    setEditMode(true);
+    setFocusedEditId(id);
+  }, []);
 
   const handleDeleteCategory = (id: string) => {
     void Haptics.selectionAsync();
@@ -595,7 +934,7 @@ export function CategoryModal({
             </>
           ) : (
             <Text style={styles.editHint}>
-              Tap a category to reorder or edit, or tap × to remove
+              Drag tiles to reorder, or tap a tile to edit / remove
             </Text>
           )}
         </View>
@@ -617,7 +956,7 @@ export function CategoryModal({
     const q = deferredSearch.trim().toLowerCase();
     const visibleCategories = q
       ? tabCategories.filter((c) => c.name.toLowerCase().includes(q))
-      : tabCategories.slice(0, 15);
+      : tabCategories;
     const activePendingCat =
       tabCategories.find((c) => c.id === pendingId) ?? tabCategories[0];
 
@@ -629,207 +968,208 @@ export function CategoryModal({
         statusBarTranslucent
         onRequestClose={handleBack}
       >
-        <View style={styles.compactBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-          <View style={styles.compactCard}>
-            <View style={styles.sheetTopEdge} pointerEvents="none" />
-            <View style={styles.dragHandleWrap}>
-              <View style={styles.dragHandle} />
-            </View>
-
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetHeaderTitle}>Select category</Text>
-              <Pressable
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  setGridSearchOpen((prev) => {
-                    if (prev) setSearchQuery('');
-                    return !prev;
-                  });
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Search categories"
-                style={({ pressed }) => [pressed && styles.pressed]}
-              >
-                <GlossDarkBox borderRadius={12} style={styles.searchSquareBtn}>
-                  <Search size={18} color="#F2F2F2" strokeWidth={1.75} />
-                </GlossDarkBox>
-              </Pressable>
-            </View>
-
-            {gridSearchOpen ? (
-              <View style={styles.inlineSearchWrap}>
-                <TextInput
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  placeholder="Search categories..."
-                  placeholderTextColor="#8A8A8F"
-                  autoFocus
-                  style={styles.inlineSearchInput}
-                />
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <View style={styles.compactBackdrop}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+            <View style={styles.compactCard}>
+              <View style={styles.sheetTopEdge} pointerEvents="none" />
+              <View style={styles.dragHandleWrap}>
+                <View style={styles.dragHandle} />
               </View>
-            ) : null}
 
-            <ScrollView
-              style={styles.compactScroll}
-              contentContainerStyle={styles.fourColScrollContent}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              <View style={styles.fourColGrid}>
-                {visibleCategories.map((cat) => {
-                  const isSelected = !editMode && activePendingCat?.id === cat.id;
-                  const isFocused = editMode && focusedEditId === cat.id;
-                  const tileColor = cat.color || accentColor;
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetHeaderTitle}>
+                  {editMode ? 'Reorder categories' : 'Select category'}
+                </Text>
+                <View style={styles.sheetHeaderActions}>
+                  <Pressable
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      setEditMode((prev) => {
+                        const next = !prev;
+                        if (next) {
+                          setGridSearchOpen(false);
+                          setSearchQuery('');
+                        }
+                        return next;
+                      });
+                      setFocusedEditId(null);
+                      setIsDragging(false);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      editMode ? 'Done reordering' : 'Edit categories'
+                    }
+                    style={({ pressed }) => [pressed && styles.pressed]}
+                  >
+                    <GlossDarkBox
+                      borderRadius={12}
+                      style={[
+                        styles.headerEditBtn,
+                        editMode && styles.headerEditBtnActive,
+                      ]}
+                    >
+                      {editMode ? (
+                        <Text style={styles.headerDoneText}>Done</Text>
+                      ) : (
+                        <>
+                          <Pencil
+                            size={14}
+                            color="#F2F2F2"
+                            strokeWidth={1.75}
+                          />
+                          <Text style={styles.headerEditText}>Edit</Text>
+                        </>
+                      )}
+                    </GlossDarkBox>
+                  </Pressable>
 
-                  return (
+                  {!editMode ? (
+                    <Pressable
+                      onPress={() => {
+                        void Haptics.selectionAsync();
+                        setGridSearchOpen((prev) => {
+                          if (prev) setSearchQuery('');
+                          return !prev;
+                        });
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Search categories"
+                      style={({ pressed }) => [pressed && styles.pressed]}
+                    >
+                      <GlossDarkBox
+                        borderRadius={12}
+                        style={styles.searchSquareBtn}
+                      >
+                        <Search
+                          size={18}
+                          color="#F2F2F2"
+                          strokeWidth={1.75}
+                        />
+                      </GlossDarkBox>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+
+              {gridSearchOpen && !editMode ? (
+                <View style={styles.inlineSearchWrap}>
+                  <TextInput
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    placeholder="Search categories..."
+                    placeholderTextColor="#8A8A8F"
+                    autoFocus
+                    style={styles.inlineSearchInput}
+                  />
+                </View>
+              ) : null}
+
+              <ScrollView
+                style={styles.compactScroll}
+                contentContainerStyle={styles.fourColScrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                scrollEnabled={!isDragging}
+              >
+                <View style={styles.fourColGrid}>
+                  {visibleCategories.map((cat, idx) => {
+                    const isSelected =
+                      !editMode && activePendingCat?.id === cat.id;
+                    const isFocused = editMode && focusedEditId === cat.id;
+
+                    return (
+                      <DraggableCategoryTile
+                        key={cat.id}
+                        cat={cat}
+                        index={idx}
+                        totalCount={visibleCategories.length}
+                        tileSize={fourColTileSize}
+                        colStride={colStride}
+                        rowStride={rowStride}
+                        editMode={editMode}
+                        isSelected={isSelected}
+                        isFocused={isFocused}
+                        accentColor={accentColor}
+                        activeIndexSv={activeIndexSv}
+                        hoverIndexSv={hoverIndexSv}
+                        translationXSv={translationXSv}
+                        translationYSv={translationYSv}
+                        onTap={handleTileTap}
+                        onLongPressEnterEdit={handleLongPressEnterEdit}
+                        onDelete={handleDeleteCategory}
+                        onDragStart={handleDragStart}
+                        onHapticTick={handleHapticTick}
+                        onDragEnd={handleDragEnd}
+                      />
+                    );
+                  })}
+
+                  {!editMode ? (
                     <View
-                      key={cat.id}
                       style={{ width: fourColTileSize, alignItems: 'center' }}
                     >
                       <Pressable
                         onPress={() => {
                           void Haptics.selectionAsync();
-                          if (editMode) {
-                            setFocusedEditId((prev) =>
-                              prev === cat.id ? null : cat.id
-                            );
-                          } else {
-                            setPendingId(cat.id);
-                          }
-                        }}
-                        onLongPress={() => {
-                          void Haptics.impactAsync(
-                            Haptics.ImpactFeedbackStyle.Light
-                          );
-                          setEditMode(true);
-                          setFocusedEditId(cat.id);
+                          setEditMode(false);
+                          setFocusedEditId(null);
+                          setActiveGroup('All');
+                          setSearchQuery('');
+                          setViewMode('presets');
                         }}
                         accessibilityRole="button"
-                        accessibilityState={{ selected: isSelected }}
-                        accessibilityLabel={cat.name}
+                        accessibilityLabel="Add new category"
                         style={({ pressed }) => [
                           styles.tileOuter,
                           pressed && styles.pressed,
                         ]}
                       >
-                        <View style={styles.squircleWrap}>
-                          <GlossDarkBox
-                            borderRadius={18}
-                            style={[
-                              styles.squircleBox,
-                              {
-                                width: fourColTileSize,
-                                height: fourColTileSize,
-                              },
-                              isSelected && styles.squircleSelected,
-                              isFocused && styles.squareTileFocused,
-                            ]}
-                          >
-                            <View style={styles.calmIconWrap}>
-                              <CategoryIcon
-                                categoryId={cat.id}
-                                name={cat.icon}
-                                emoji={cat.emoji}
-                                color={tileColor}
-                                size={50}
-                              />
-                            </View>
-                          </GlossDarkBox>
-
-                          {isSelected ? (
-                            <View style={styles.emeraldCheckBadge}>
-                              <Check size={11} color="#0A0A0B" strokeWidth={3} />
-                            </View>
-                          ) : null}
+                        <View
+                          style={[
+                            styles.newDashedBox,
+                            {
+                              width: fourColTileSize,
+                              height: fourColTileSize,
+                            },
+                          ]}
+                        >
+                          <Plus size={24} color="#8A8A8F" strokeWidth={1.6} />
                         </View>
-
                         <Text
                           numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.76}
                           style={[
                             styles.squircleLabel,
                             { width: fourColTileSize },
-                            isSelected && styles.squircleLabelSelected,
                           ]}
                         >
-                          {cat.name}
+                          New
                         </Text>
                       </Pressable>
-
-                      {editMode ? (
-                        <Pressable
-                          onPress={() => handleDeleteCategory(cat.id)}
-                          hitSlop={6}
-                          accessibilityLabel={`Remove ${cat.name}`}
-                          style={styles.removeBadge}
-                        >
-                          <X
-                            size={12}
-                            color={PlutoTheme.colors.textPrimary}
-                            strokeWidth={2.5}
-                          />
-                        </Pressable>
-                      ) : null}
                     </View>
-                  );
-                })}
-
-                <View style={{ width: fourColTileSize, alignItems: 'center' }}>
-                  <Pressable
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      setEditMode(false);
-                      setFocusedEditId(null);
-                      setActiveGroup('All');
-                      setSearchQuery('');
-                      setViewMode('presets');
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Add new category"
-                    style={({ pressed }) => [
-                      styles.tileOuter,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.newDashedBox,
-                        { width: fourColTileSize, height: fourColTileSize },
-                      ]}
-                    >
-                      <Plus size={24} color="#8A8A8F" strokeWidth={1.6} />
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.squircleLabel, { width: fourColTileSize }]}
-                    >
-                      New
-                    </Text>
-                  </Pressable>
+                  ) : null}
                 </View>
-              </View>
-            </ScrollView>
+              </ScrollView>
 
-            {editMode ? (
-              footerNode
-            ) : (
-              <CompactGlossyFooter
-                label="Confirm"
-                onPress={() => {
-                  if (activePendingCat) {
-                    onSelect(activePendingCat);
-                  } else {
-                    onClose();
-                  }
-                }}
-                accentColor="#22C55E"
-                textColor="#0A0A0B"
-              />
-            )}
+              {editMode ? (
+                footerNode
+              ) : (
+                <CompactGlossyFooter
+                  label="Confirm"
+                  onPress={() => {
+                    if (activePendingCat) {
+                      onSelect(activePendingCat);
+                    } else {
+                      onClose();
+                    }
+                  }}
+                  accentColor="#22C55E"
+                  textColor="#0A0A0B"
+                />
+              )}
+            </View>
           </View>
-        </View>
+        </GestureHandlerRootView>
       </Modal>
     );
   }
@@ -1219,6 +1559,32 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sheetHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerEditBtn: {
+    height: 44,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  headerEditBtnActive: {
+    borderColor: 'rgba(34, 197, 94, 0.45)',
+  },
+  headerEditText: {
+    fontFamily: PlutoTheme.typography.fontFamily.medium,
+    fontSize: 13,
+    color: '#F2F2F2',
+  },
+  headerDoneText: {
+    fontFamily: PlutoTheme.typography.fontFamily.semiBold,
+    fontSize: 13,
+    color: '#22C55E',
   },
   inlineSearchWrap: {
     paddingHorizontal: 20,

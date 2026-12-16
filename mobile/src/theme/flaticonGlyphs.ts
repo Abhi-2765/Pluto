@@ -4,7 +4,7 @@ import type { CategoryIconName } from '@/types/finance';
  * Exact Unicode glyph codepoints extracted from
  * `@flaticon/flaticon-uicons/css/regular/rounded.css` (`FlaticonRR` font).
  */
-export const FLATICON_GLYPHS: Record<CategoryIconName, string> = {
+export const FLATICON_GLYPHS: Partial<Record<CategoryIconName, string>> = {
   // Custom & special categories
   'delivery-box': '\ufe4f', // truck-utensils
   'toll-gate': '\ufb5e', // road-barrier
@@ -57,7 +57,6 @@ export const FLATICON_GLYPHS: Record<CategoryIconName, string> = {
   watch: '\ufee5', // watch
   sparkles: '\ufc84', // sparkles
   laptop: '\uf86f', // laptop
-  'pencil-ruler': '\ufa27', // pencil-ruler
 
   // Expense - Health & Personal Care
   pill: '\uf357', // capsules

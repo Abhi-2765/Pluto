@@ -11,6 +11,7 @@ import { type LoanInput, LoanModal } from '@/components/loans/LoanModal';
 import { PayInstallmentModal } from '@/components/loans/PayInstallmentModal';
 import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import {
@@ -132,17 +133,11 @@ export function LoansScreen() {
           </View>
 
           {loans.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Calendar
-                size={20}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-              <Text style={styles.emptyTitle}>No active loans</Text>
-              <Text style={styles.emptySubtitle}>
-                Tap the button below to add a loan or EMI.
-              </Text>
-            </View>
+            <EmptyState
+              image="loan"
+              title="No active loans"
+              subtitle="Tap the button below to add a loan or EMI."
+            />
           ) : (
             <View>
               {loans.map((loan) => {

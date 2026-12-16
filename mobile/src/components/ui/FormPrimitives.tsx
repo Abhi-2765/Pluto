@@ -508,10 +508,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(14, 14, 16, 0.85)',
   },
   saveButton: {
-    height: 54,
+    height: 58,
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 20,
   },
   saveButtonDisabled: {
     opacity: 0.45,
@@ -523,6 +524,7 @@ const styles = StyleSheet.create({
   saveButtonText: {
     ...PlutoTheme.typography.body,
     fontFamily: PlutoTheme.typography.fontFamily.bold,
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.78,

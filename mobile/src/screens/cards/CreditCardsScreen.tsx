@@ -18,6 +18,7 @@ import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { TopBar } from '@/components/layout/TopBar';
 import { AmountText } from '@/components/finance/AmountText';
 import { Divider } from '@/components/ui/Divider';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { GlassCard } from '@/components/ui/GlassCard';
 import {
   formatRuledDigits,
@@ -203,17 +204,11 @@ export function CreditCardsScreen() {
           </View>
 
           {cards.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <CreditCard
-                size={20}
-                color={PlutoTheme.colors.textSecondary}
-                strokeWidth={1.75}
-              />
-              <Text style={styles.emptyTitle}>No credit cards yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Tap the button below to add your first card.
-              </Text>
-            </View>
+            <EmptyState
+              image="card"
+              title="No credit cards yet"
+              subtitle="Tap the button below to add your first card."
+            />
           ) : (
             <View style={styles.cardList}>
               {cards.map((card) => (

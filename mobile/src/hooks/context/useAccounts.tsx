@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -136,6 +137,8 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
   const [dayActivities, setDayActivities] = useState<
     Record<string, DayActivity>
   >({});
+  const categorySyncSeqRef = useRef(0);
+  const categorySyncChainRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     let mounted = true;
@@ -169,11 +172,16 @@ export function AccountsProvider({ children }: { children: React.ReactNode }) {
 
   const setCategories = useCallback(
     (next: CategoryItem[]) => {
+      const seq = ++categorySyncSeqRef.current;
       setCategoriesState(next);
       if (user) {
-        void syncCategoriesDb(user.id, next).then((synced) => {
-          setCategoriesState(synced);
-        });
+        categorySyncChainRef.current = categorySyncChainRef.current
+          .then(() => syncCategoriesDb(user.id, next))
+          .then((synced) => {
+            if (seq === categorySyncSeqRef.current) {
+              setCategoriesState(synced);
+            }
+          });
       }
     },
     [user]

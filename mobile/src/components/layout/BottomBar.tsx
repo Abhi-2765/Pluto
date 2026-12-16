@@ -1,13 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, type ImageSource } from 'expo-image';
 import type { Tabs } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import {
-  ArrowLeftRight,
-  CalendarCheck2,
-  Home,
-  TrendingUp,
-} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -25,17 +20,30 @@ const TAB_CONFIG: Record<
   string,
   {
     label: string;
-    Icon: React.ComponentType<{
-      size?: number;
-      color?: string;
-      strokeWidth?: number;
-    }>;
+    icon: ImageSource;
+    size: number;
   }
 > = {
-  index: { label: 'Home', Icon: Home },
-  transactions: { label: 'Transactions', Icon: ArrowLeftRight },
-  invest: { label: 'Invest', Icon: TrendingUp },
-  plan: { label: 'Plan', Icon: CalendarCheck2 },
+  index: {
+    label: 'Home',
+    icon: require('../../../assets/icons/nav_bar/home.png'),
+    size: 26,
+  },
+  transactions: {
+    label: 'Transactions',
+    icon: require('../../../assets/icons/nav_bar/transaction.png'),
+    size: 26,
+  },
+  invest: {
+    label: 'Invest',
+    icon: require('../../../assets/icons/nav_bar/invest.png'),
+    size: 36,
+  },
+  plan: {
+    label: 'Plan',
+    icon: require('../../../assets/icons/nav_bar/plan.png'),
+    size: 26,
+  },
 };
 
 const BAR_HEIGHT = 56;
@@ -56,7 +64,7 @@ export function BottomBar({
     const color = isFocused
       ? PlutoTheme.colors.green
       : PlutoTheme.colors.textSecondary;
-    const { Icon, label } = config;
+    const { icon, label, size } = config;
 
     const onPress = () => {
       void Haptics.selectionAsync();
@@ -80,7 +88,14 @@ export function BottomBar({
         accessibilityLabel={label}
         style={({ pressed }) => [styles.tabItem, pressed && styles.pressed]}
       >
-        <Icon size={20} color={color} strokeWidth={1.75} />
+        <Image
+          source={icon}
+          style={{ width: size, height: size }}
+          tintColor={color}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          transition={0}
+        />
         <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
           {label}
         </Text>
@@ -142,8 +157,10 @@ const styles = StyleSheet.create({
   tabItem: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
+    justifyContent: 'flex-end',
+    paddingBottom: 4,
+    gap: 2,
+    height: BAR_HEIGHT,
     minHeight: PlutoTheme.spacing.minTouchTarget,
   },
   tabLabel: {

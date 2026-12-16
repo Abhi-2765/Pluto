@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, type ImageSource } from 'expo-image';
 import type { LucideIcon } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 
@@ -7,7 +8,44 @@ import { FLATICON_GLYPHS } from '@/theme/flaticonGlyphs';
 import { PlutoTheme } from '@/theme/tokens';
 import type { CategoryIconName } from '@/types/finance';
 
+export type EmptyStateImageKey =
+  | 'account'
+  | 'budget'
+  | 'card'
+  | 'goal'
+  | 'group'
+  | 'investment'
+  | 'loan'
+  | 'people'
+  | 'transaction';
+
+const EMPTY_SCREEN_IMAGES: Record<EmptyStateImageKey, ImageSource> = {
+  account: require('../../../assets/icons/empty_screens/no_account.png'),
+  budget: require('../../../assets/icons/empty_screens/no_budget.png'),
+  card: require('../../../assets/icons/empty_screens/no_card.png'),
+  goal: require('../../../assets/icons/empty_screens/no_goal.png'),
+  group: require('../../../assets/icons/empty_screens/no_group.png'),
+  investment: require('../../../assets/icons/empty_screens/no_investment.png'),
+  loan: require('../../../assets/icons/empty_screens/no_loan.png'),
+  people: require('../../../assets/icons/empty_screens/no_people.png'),
+  transaction: require('../../../assets/icons/empty_screens/no_transaction.png'),
+};
+
+const ICON_NAME_TO_EMPTY_IMAGE: Partial<
+  Record<CategoryIconName, EmptyStateImageKey>
+> = {
+  'trending-up': 'investment',
+  'pie-chart': 'budget',
+  'piggy-bank': 'goal',
+  'users-round': 'group',
+  'user-round': 'people',
+  receipt: 'transaction',
+  'credit-card': 'card',
+  landmark: 'account',
+};
+
 interface EmptyStateProps {
+  image?: EmptyStateImageKey;
   iconName?: CategoryIconName;
   icon?: LucideIcon;
   color?: string;
@@ -18,6 +56,7 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({
+  image,
   iconName,
   icon: Icon,
   color = PlutoTheme.colors.textSecondary,
@@ -26,17 +65,32 @@ export function EmptyState({
   actionLabel,
   onAction,
 }: EmptyStateProps) {
-  const glyph = iconName ? FLATICON_GLYPHS[iconName] : undefined;
+  const imageKey =
+    image ?? (iconName ? ICON_NAME_TO_EMPTY_IMAGE[iconName] : undefined);
+  const imageSource = imageKey ? EMPTY_SCREEN_IMAGES[imageKey] : undefined;
+  const glyph =
+    !imageSource && iconName ? FLATICON_GLYPHS[iconName] : undefined;
 
   return (
     <View style={styles.container}>
-      {glyph ? (
+      {imageSource ? (
+        <View style={styles.halo}>
+          <Image
+            source={imageSource}
+            style={styles.emptyImage}
+            tintColor={color}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
+        </View>
+      ) : glyph ? (
         <View style={styles.halo}>
           <Text style={[styles.flaticonGlyph, { color }]}>{glyph}</Text>
         </View>
       ) : Icon ? (
         <View style={styles.halo}>
-          <Icon size={30} color={color} strokeWidth={1.4} />
+          <Icon size={44} color={color} strokeWidth={1.4} />
         </View>
       ) : null}
 
@@ -67,6 +121,7 @@ export function EmptyState({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    width: '100%',
     minHeight: 260,
     paddingVertical: 32,
     paddingHorizontal: 28,
@@ -74,20 +129,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   halo: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
+    width: 96,
+    height: 96,
+    borderRadius: 28,
     backgroundColor: '#121215',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 18,
+    alignSelf: 'center',
+    marginBottom: 20,
+  },
+  emptyImage: {
+    width: 56,
+    height: 56,
   },
   flaticonGlyph: {
     fontFamily: 'FlaticonRR',
-    fontSize: 32,
-    lineHeight: 36,
+    fontSize: 44,
+    lineHeight: 48,
     textAlign: 'center',
   },
   title: {
@@ -118,11 +178,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionPressed: {
-    opacity: 0.65,
+    opacity: 0.72,
   },
   actionText: {
     fontFamily: PlutoTheme.typography.fontFamily.medium,
     fontSize: 13,
-    color: PlutoTheme.colors.textPrimary,
+    color: PlutoTheme.colors.green,
   },
 });

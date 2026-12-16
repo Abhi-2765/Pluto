@@ -220,7 +220,7 @@ export function LendingScreen() {
               />
             ) : (
               <EmptyState
-                iconName="users-round"
+                image={view === 'People' ? 'people' : 'group'}
                 title={view === 'People' ? 'No people yet' : 'No groups yet'}
                 subtitle="Split expenses with friends or groups to see balances here."
               />
